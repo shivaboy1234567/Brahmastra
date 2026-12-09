@@ -9,8 +9,6 @@ export const EFFORT_OPTIONS: { level: EffortLevel; label: string; desc: string }
   { level: 'max', label: 'Max', desc: 'Deep analytical and code synthesis' },
 ];
 
-export type CoreSkillId = 'note' | 'arrange' | 'cleanup';
-
 export interface SearchSource {
   title: string;
   url: string;
@@ -21,8 +19,8 @@ export type ActivityStatus = 'pending' | 'running' | 'completed' | 'failed';
 
 export type ActivityType =
   | 'init'
+  | 'capability_route'
   | 'model_select'
-  | 'skill_activate'
   | 'search'
   | 'file_inspect'
   | 'tool_call'
@@ -44,14 +42,27 @@ export interface ActivityEvent {
   logs?: string[];
 }
 
+export interface AttachedFilePayload {
+  id: string;
+  name: string;
+  extension: string;
+  mimeType: string;
+  sizeBytes: number;
+  sizeLabel: string;
+  content: string;
+  lineCount: number;
+  truncated?: boolean;
+}
+
 export interface ChatMessage {
   id: string;
   role: Role;
   content: string;
   createdAt: string;
+  attachments?: AttachedFilePayload[];
+  usedWebSearch?: boolean;
   sources?: SearchSource[];
   activities?: ActivityEvent[];
-  coreSkills?: CoreSkillId[];
   thinkingDurationMs?: number;
   totalDurationMs?: number;
   error?: boolean;

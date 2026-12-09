@@ -83,9 +83,10 @@ export async function fetchUserConversations(userId: string): Promise<Conversati
             role: mData.role,
             content: mData.content,
             createdAt: mData.createdAt,
+            attachments: Array.isArray(mData.attachments) ? mData.attachments : undefined,
+            usedWebSearch: typeof mData.usedWebSearch === 'boolean' ? mData.usedWebSearch : undefined,
             sources: mData.sources || [],
             activities: mData.activities || [],
-            coreSkills: Array.isArray(mData.coreSkills) ? mData.coreSkills : undefined,
             totalDurationMs: typeof mData.totalDurationMs === 'number' ? mData.totalDurationMs : undefined,
             thinkingDurationMs: typeof mData.thinkingDurationMs === 'number' ? mData.thinkingDurationMs : undefined,
           } as ChatMessage;
@@ -153,8 +154,11 @@ export async function persistConversation(userId: string, conversation: Conversa
         sources: msg.sources || [],
         activities: msg.activities || [],
       };
-      if (Array.isArray(msg.coreSkills) && msg.coreSkills.length > 0) {
-        msgData.coreSkills = msg.coreSkills;
+      if (Array.isArray(msg.attachments) && msg.attachments.length > 0) {
+        msgData.attachments = msg.attachments;
+      }
+      if (typeof msg.usedWebSearch === 'boolean') {
+        msgData.usedWebSearch = msg.usedWebSearch;
       }
       if (typeof msg.totalDurationMs === 'number') {
         msgData.totalDurationMs = msg.totalDurationMs;

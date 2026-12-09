@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState } from 'react';
 import {
+  AlertCircle,
   ArrowUp,
   Square,
   Globe,
@@ -11,22 +12,20 @@ import {
   FileText,
   Check,
   Sparkles,
-  BookOpen,
-  Layers,
-  Eraser,
 } from 'lucide-react';
-import { EffortLevel, EFFORT_OPTIONS, CoreSkillId } from '../types/chat.ts';
-import { CORE_SKILLS, resolveCoreSkillCombination } from '../skills/core_skills.ts';
+import { AttachedFilePayload, EffortLevel, EFFORT_OPTIONS } from '../types/chat.ts';
+import {
+  MAX_FILES_PER_MESSAGE,
+  readAndValidateBrowserFile,
+  SUPPORTED_FILE_EXTENSIONS,
+} from '../lib/fileUpload.ts';
 
 interface ChatComposerProps {
-  onSendMessage: (content: string, webSearch: boolean) => void;
+  onSendMessage: (content: string, webSearch: boolean, attachments?: AttachedFilePayload[]) => void;
   onStopGeneration: () => void;
   isGenerating: boolean;
   effort: EffortLevel;
   onEffortChange: (effort: EffortLevel) => void;
-  activeCoreSkills: CoreSkillId[];
-  onToggleCoreSkill: (skillId: CoreSkillId) => void;
-  onClearCoreSkills: () => void;
   searchStatus?: { status: string; query: string } | null;
   initialPrompt?: string;
   isCentered?: boolean;
@@ -39,9 +38,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   isGenerating,
   effort,
   onEffortChange,
-  activeCoreSkills,
-  onToggleCoreSkill,
-  onClearCoreSkills,
   searchStatus,
   initialPrompt,
   isCentered = false,
@@ -53,13 +49,15 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const [isActionsSheetOpen, setIsActionsSheetOpen] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
-  const [attachedFiles, setAttachedFiles] = useState<{ name: string; size: string }[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [attachedFiles, setAttachedFiles] = useState<AttachedFilePayload[]>([]);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const effortMenuRef = useRef<HTMLDivElement>(null);
   const actionsMenuRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
+  const voiceBaseContentRef = useRef<string>('');
 
   // Auto-resize textarea
   useEffect(() => {
@@ -92,19 +90,20 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const canSubmit = (content.trim().length > 0 || attachedFiles.length > 0) && !isGenerating;
+
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!content.trim() || isGenerating) return;
+    if (!canSubmit) return;
 
-    let fullPrompt = content.trim();
-    if (attachedFiles.length > 0) {
-      const fileContext = attachedFiles.map(f => `[Attached file: ${f.name} (${f.size})]`).join('\n');
-      fullPrompt = `${fileContext}\n\n${fullPrompt}`;
-    }
+    const promptText =
+      content.trim() ||
+      `Analyze the attached file${attachedFiles.length > 1 ? 's' : ''} (${attachedFiles.map(f => f.name).join(', ')}) and summarize the key contents.`;
 
-    onSendMessage(fullPrompt, webSearch);
+    onSendMessage(promptText, webSearch, attachedFiles.length > 0 ? attachedFiles : undefined);
     setContent('');
     setAttachedFiles([]);
+    setFileError(null);
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
@@ -117,26 +116,43 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     }
   };
 
-  // File upload handler
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Real UTF-8 text/code file reader & validator
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
-    const newAttachments: { name: string; size: string }[] = [];
+    setFileError(null);
+    const errors: string[] = [];
+    const validAdditions: AttachedFilePayload[] = [];
+    let currentCount = attachedFiles.length;
+
     for (let i = 0; i < files.length; i++) {
-      const f = files[i];
-      const kb = Math.round(f.size / 1024);
-      newAttachments.push({
-        name: f.name,
-        size: kb > 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`,
-      });
+      if (currentCount >= MAX_FILES_PER_MESSAGE) {
+        errors.push(`Maximum ${MAX_FILES_PER_MESSAGE} files allowed per message.`);
+        break;
+      }
+
+      const file = files[i];
+      const result = await readAndValidateBrowserFile(file);
+      if (result.ok) {
+        validAdditions.push(result.file);
+        currentCount++;
+      } else {
+        errors.push(result.error);
+      }
     }
 
-    setAttachedFiles(prev => [...prev, ...newAttachments]);
+    if (validAdditions.length > 0) {
+      setAttachedFiles(prev => [...prev, ...validAdditions]);
+    }
+    if (errors.length > 0) {
+      setFileError(errors.join(' '));
+    }
+
     e.target.value = '';
   };
 
-  // Speech Recognition integration
+  // Speech Recognition integration (deduplicated interim handling)
   const toggleSpeechRecognition = () => {
     const SpeechRecognition =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -158,17 +174,20 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       recognition.continuous = true;
       recognition.interimResults = true;
       recognition.lang = 'en-US';
+      voiceBaseContentRef.current = content.trim();
 
       recognition.onstart = () => {
         setIsRecording(true);
       };
 
       recognition.onresult = (event: any) => {
-        let transcript = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          transcript += event.results[i][0].transcript;
+        let sessionTranscript = '';
+        for (let i = 0; i < event.results.length; i++) {
+          sessionTranscript += event.results[i][0].transcript;
         }
-        setContent(prev => (prev ? `${prev} ${transcript}` : transcript));
+        const cleanTranscript = sessionTranscript.trim();
+        const base = voiceBaseContentRef.current;
+        setContent(base ? (cleanTranscript ? `${base} ${cleanTranscript}` : base) : cleanTranscript);
       };
 
       recognition.onerror = () => {
@@ -187,13 +206,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   };
 
   const currentEffortObj = EFFORT_OPTIONS.find(o => o.level === effort) || EFFORT_OPTIONS[1];
-  const activeCombination = resolveCoreSkillCombination(activeCoreSkills);
-
-  const getCoreSkillIcon = (id: CoreSkillId) => {
-    if (id === 'note') return BookOpen;
-    if (id === 'arrange') return Layers;
-    return Eraser;
-  };
 
   return (
     <div className={`w-full max-w-3xl mx-auto px-2.5 sm:px-4 ${isCentered ? 'pb-2' : 'pb-safe pb-2.5 sm:pb-4'}`}>
@@ -220,48 +232,48 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         </div>
       )}
 
+      {/* File validation error notice */}
+      {fileError && (
+        <div className="mb-2 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs border border-rose-200 dark:border-rose-800 max-w-2xl mx-auto">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>{fileError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFileError(null)}
+            className="text-rose-400 hover:text-rose-700 dark:hover:text-rose-200 cursor-pointer shrink-0"
+            aria-label="Dismiss file error"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Pill Composer Container */}
       <form
         onSubmit={handleSubmit}
         className="relative bg-white dark:bg-[#232321] border border-stone-200/90 dark:border-stone-800 rounded-3xl shadow-md hover:shadow-lg focus-within:border-amber-400/80 dark:focus-within:border-amber-400/60 focus-within:ring-2 focus-within:ring-amber-400/20 transition-all p-1.5 sm:p-2 flex flex-col"
       >
-        {/* Active Core AI Skills Indicator */}
-        {activeCoreSkills.length > 0 && (
-          <div className="flex items-center justify-between gap-2 px-3 pt-1.5 pb-1 text-[11px] text-stone-600 dark:text-stone-300 border-b border-stone-100 dark:border-stone-800/80 mx-1">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap">
-                {activeCombination.label}
-              </span>
-              <span aria-hidden="true" className="text-stone-400">·</span>
-              <span className="truncate text-stone-500 dark:text-stone-400">
-                {activeCombination.outcome}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={onClearCoreSkills}
-              className="text-[11px] text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Reset
-            </button>
-          </div>
-        )}
 
         {/* Attached files chips */}
         {attachedFiles.length > 0 && (
           <div className="flex flex-wrap gap-1.5 px-3 pt-1.5 pb-1">
             {attachedFiles.map((file, idx) => (
               <div
-                key={idx}
+                key={file.id || idx}
                 className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-stone-100 dark:bg-stone-800 text-stone-800 dark:text-stone-200 text-xs border border-stone-200 dark:border-stone-700"
               >
                 <FileText className="w-3 h-3 text-amber-500 shrink-0" />
                 <span className="font-medium truncate max-w-[120px] sm:max-w-[150px]">{file.name}</span>
-                <span className="text-[10px] text-stone-400">({file.size})</span>
+                <span className="text-[10px] text-stone-400">
+                  ({file.lineCount}L · {file.sizeLabel})
+                </span>
                 <button
                   type="button"
                   onClick={() => setAttachedFiles(prev => prev.filter((_, i) => i !== idx))}
                   className="hover:text-rose-500 p-0.5 ml-0.5 cursor-pointer"
+                  aria-label={`Remove ${file.name}`}
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -276,11 +288,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           value={content}
           onChange={e => setContent(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={
-            activeCoreSkills.length > 0
-              ? `Paste text or describe what to process with ${activeCombination.label}...`
-              : 'Ask Brahmāstra anything...'
-          }
+          placeholder="Ask Brahmāstra anything..."
           rows={1}
           disabled={isGenerating}
           className="w-full px-3 sm:px-4 pt-2 sm:pt-2.5 pb-1.5 text-base sm:text-[15px] bg-transparent text-stone-900 dark:text-stone-100 placeholder-stone-400 dark:placeholder-stone-500 resize-none focus:outline-hidden leading-relaxed max-h-[160px] sm:max-h-[200px]"
@@ -291,6 +299,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           ref={fileInputRef}
           type="file"
           multiple
+          accept={SUPPORTED_FILE_EXTENSIONS.join(',')}
           onChange={handleFileSelect}
           className="hidden"
         />
@@ -303,7 +312,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               type="button"
               onClick={() => setIsActionsSheetOpen(prev => !prev)}
               className={`w-8 h-8 rounded-full flex items-center justify-center transition-all cursor-pointer ${
-                isActionsSheetOpen || webSearch || effort !== 'mid' || activeCoreSkills.length > 0
+                isActionsSheetOpen || webSearch || effort !== 'mid'
                   ? 'bg-amber-400 text-stone-950 shadow-xs'
                   : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700'
               }`}
@@ -357,7 +366,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                     <Plus className="w-4 h-4 text-stone-400" />
                     <div>
                       <div className="font-medium text-xs">Attach File</div>
-                      <div className="text-[10px] text-stone-400">Doc or image</div>
+                      <div className="text-[10px] text-stone-400">Code, TXT, MD, JSON, CSV</div>
                     </div>
                   </button>
 
@@ -378,37 +387,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                       </div>
                     </button>
                   )}
-                </div>
-
-                {/* Core AI Skills inside Mobile Sheet */}
-                <div className="pt-1.5 border-t border-stone-100 dark:border-stone-800/80">
-                  <div className="flex items-center justify-between mb-1.5 px-1">
-                    <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400">Core AI Skills</span>
-                    <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold">
-                      {activeCoreSkills.length > 0 ? activeCombination.label : 'Auto'}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1">
-                    {CORE_SKILLS.map(skill => {
-                      const isActive = activeCoreSkills.includes(skill.id);
-                      const Icon = getCoreSkillIcon(skill.id);
-                      return (
-                        <button
-                          key={skill.id}
-                          type="button"
-                          onClick={() => onToggleCoreSkill(skill.id)}
-                          className={`flex items-center justify-center gap-1.5 py-1.5 text-[11px] rounded-lg font-medium transition-all ${
-                            isActive
-                              ? 'bg-amber-400 text-stone-950 font-semibold shadow-2xs'
-                              : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300'
-                          }`}
-                        >
-                          <Icon className="w-3 h-3 shrink-0" />
-                          <span>{skill.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
 
                 {/* Effort Selection Grid inside Mobile Sheet */}
@@ -445,7 +423,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               className="w-8 h-8 min-w-[32px] rounded-full hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 flex items-center justify-center transition-colors cursor-pointer shrink-0"
-              title="Attach files or images"
+              title="Attach text or code file (TXT, MD, JSON, CSV, HTML, CSS, JS, TS, PY)"
               aria-label="Attach file"
             >
               <Plus className="w-4 h-4" />
@@ -515,35 +493,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               )}
             </div>
 
-            {/* Core AI Skills Segmented Bar: Note · Arrange · Cleanup */}
-            <div
-              className="flex items-center gap-0.5 p-0.5 rounded-full bg-stone-100 dark:bg-stone-800/80 border border-stone-200/50 dark:border-stone-700/50 shrink-0"
-              role="group"
-              aria-label="Core AI Skills"
-            >
-              {CORE_SKILLS.map(skill => {
-                const isActive = activeCoreSkills.includes(skill.id);
-                const Icon = getCoreSkillIcon(skill.id);
-                return (
-                  <button
-                    key={skill.id}
-                    type="button"
-                    onClick={() => onToggleCoreSkill(skill.id)}
-                    className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                      isActive
-                        ? 'bg-amber-400 text-stone-950 font-semibold shadow-2xs'
-                        : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
-                    }`}
-                    title={`${skill.name}: ${skill.purpose} (${skill.corePrinciple})`}
-                    aria-pressed={isActive}
-                  >
-                    <Icon className="w-3 h-3 shrink-0" />
-                    <span>{skill.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
             {/* Component Creator Launcher */}
             {onOpenWidgetCreator && (
               <button
@@ -570,7 +519,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               >
                 <Square className="w-3.5 h-3.5 fill-current" />
               </button>
-            ) : content.trim() ? (
+            ) : canSubmit ? (
               <button
                 type="submit"
                 className="w-9 h-9 sm:w-8 sm:h-8 rounded-full bg-amber-400 hover:bg-amber-300 text-stone-950 flex items-center justify-center transition-all cursor-pointer shadow-xs active:scale-95"

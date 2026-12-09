@@ -13,28 +13,35 @@ import {
   ThumbsUp,
   ThumbsDown,
   Share2,
-  Sliders,
+  FileText,
 } from 'lucide-react';
-import { ChatMessage, CoreSkillId } from '../types/chat.ts';
+import { ChatMessage } from '../types/chat.ts';
+import type { WidgetActionEvent } from '../lib/widgets/types.ts';
+import { computeDeterministicWidgetId } from '../lib/widgets/persistence.ts';
 import { InteractiveWidget } from './InteractiveWidget.tsx';
 import { ShowWorkTimeline } from './ShowWorkTimeline.tsx';
-import { resolveCoreSkillCombination } from '../skills/core_skills.ts';
 
 interface MessageItemProps {
   message: ChatMessage;
+  userId?: string;
+  conversationId?: string;
   isStreaming?: boolean;
   onRegenerate?: () => void;
   canRegenerate?: boolean;
-  onSendMessage?: (text: string, coreSkillsOverride?: CoreSkillId[]) => void;
+  onSendMessage?: (text: string) => void;
+  onWidgetAction?: (event: WidgetActionEvent) => void;
   globalShowWork?: boolean;
 }
 
 export const MessageItem: React.FC<MessageItemProps> = ({
   message,
+  userId,
+  conversationId,
   isStreaming,
   onRegenerate,
   canRegenerate,
   onSendMessage,
+  onWidgetAction,
   globalShowWork = true,
 }) => {
   const isUser = message.role === 'user';
@@ -42,18 +49,6 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   const [showThinking, setShowThinking] = useState(false);
   const [feedback, setFeedback] = useState<'up' | 'down' | null>(null);
   const [sharedToast, setSharedToast] = useState(false);
-  const [isRefineOpen, setIsRefineOpen] = useState(false);
-  const refineMenuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (refineMenuRef.current && !refineMenuRef.current.contains(e.target as Node)) {
-        setIsRefineOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
 
   const handleCopyMessage = () => {
     navigator.clipboard.writeText(message.content);
@@ -150,7 +145,23 @@ export const MessageItem: React.FC<MessageItemProps> = ({
       <div className={`w-full max-w-3xl mx-auto flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
         {/* User query: Soft rounded bubble */}
         {isUser ? (
-          <div className="bg-stone-100 dark:bg-stone-800 text-stone-900 dark:text-stone-100 rounded-2xl sm:rounded-3xl px-3.5 sm:px-4 py-2 sm:py-2.5 max-w-[90%] sm:max-w-[75%] text-[15px] leading-relaxed shadow-2xs">
+          <div className="bg-stone-100 dark:bg-stone-800 text-stone-900 dark:text-stone-100 rounded-2xl sm:rounded-3xl px-3.5 sm:px-4 py-2 sm:py-2.5 max-w-[90%] sm:max-w-[75%] text-[15px] leading-relaxed shadow-2xs space-y-2">
+            {message.attachments && message.attachments.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {message.attachments.map((att, idx) => (
+                  <span
+                    key={att.id || idx}
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-white/80 dark:bg-stone-900/80 border border-stone-200/80 dark:border-stone-700 text-xs text-stone-700 dark:text-stone-200"
+                  >
+                    <FileText className="w-3 h-3 text-amber-500 shrink-0" />
+                    <span className="font-medium truncate max-w-[160px]">{att.name}</span>
+                    <span className="text-[10px] text-stone-400">
+                      ({att.lineCount}L · {att.sizeLabel})
+                    </span>
+                  </span>
+                ))}
+              </div>
+            )}
             <p className="whitespace-pre-wrap">{message.content}</p>
           </div>
         ) : (
@@ -166,20 +177,6 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                 messageCreatedAt={message.createdAt}
               />
             )}
-
-            {/* Quiet unboxed Core AI Skills metadata when active */}
-            {message.coreSkills && message.coreSkills.length > 0 && (() => {
-              const combo = resolveCoreSkillCombination(message.coreSkills);
-              return (
-                <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
-                  <span className="font-medium text-stone-700 dark:text-stone-300">
-                    {combo.label}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>{combo.outcome}</span>
-                </div>
-              );
-            })()}
 
             {/* Grounding Sources (if search was used) */}
             {message.sources && message.sources.length > 0 && (
@@ -335,14 +332,22 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                       );
                     }
 
-                    // 1. Check for SVG Graphics in code block (lang is svg, xml, html or contains <svg>...</svg>)
+                    // 1. Check for SVG Graphics in code block (lang is svg or contains <svg>...</svg>)
                     if (
                       lang === 'svg' ||
                       (codeText.includes('<svg') && codeText.includes('</svg>'))
                     ) {
+                      const svgWidgetId = `${message.id}_${computeDeterministicWidgetId(codeText)}`;
                       return (
                         <div className="not-prose my-3">
-                          <InteractiveWidget data={{ type: 'svg', content: codeText }} />
+                          <InteractiveWidget
+                            data={{ type: 'svg', content: codeText }}
+                            rawContent={codeText}
+                            widgetId={svgWidgetId}
+                            conversationId={conversationId}
+                            userId={userId}
+                            isStreaming={isStreaming}
+                          />
                         </div>
                       );
                     }
@@ -352,24 +357,57 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                     const looksLikeJsonWidget =
                       (lang === 'json' || lang === '' || !lang) &&
                       codeText.trim().startsWith('{') &&
-                      (codeText.includes('"type"') || codeText.includes('"steps"') || codeText.includes('"items"'));
+                      (codeText.includes('"type"') ||
+                        codeText.includes('"steps"') ||
+                        codeText.includes('"items"') ||
+                        codeText.includes('"questions"') ||
+                        codeText.includes('"cards"'));
 
                     if (isExplicitWidget || looksLikeJsonWidget) {
+                      const widgetKeyId = `${message.id}_${computeDeterministicWidgetId(codeText)}`;
                       try {
                         const parsedWidget = JSON.parse(codeText);
                         if (
                           parsedWidget &&
                           typeof parsedWidget === 'object' &&
-                          (parsedWidget.type || parsedWidget.widgetType || parsedWidget.steps || (parsedWidget.columns && parsedWidget.rows))
+                          (parsedWidget.type ||
+                            parsedWidget.widgetType ||
+                            parsedWidget.steps ||
+                            parsedWidget.questions ||
+                            parsedWidget.cards ||
+                            (parsedWidget.columns && parsedWidget.rows))
                         ) {
                           return (
                             <div className="not-prose my-3">
-                              <InteractiveWidget data={parsedWidget} onSendMessage={onSendMessage} />
+                              <InteractiveWidget
+                                data={parsedWidget}
+                                rawContent={codeText}
+                                widgetId={widgetKeyId}
+                                conversationId={conversationId}
+                                userId={userId}
+                                isStreaming={isStreaming}
+                                onSendMessage={onSendMessage}
+                                onWidgetAction={onWidgetAction}
+                              />
                             </div>
                           );
                         }
                       } catch {
-                        // Fallback to standard code renderer if JSON is streaming or invalid
+                        if (isExplicitWidget) {
+                          return (
+                            <div className="not-prose my-3">
+                              <InteractiveWidget
+                                data={null}
+                                rawContent={codeText}
+                                widgetId={widgetKeyId}
+                                conversationId={conversationId}
+                                userId={userId}
+                                isStreaming={isStreaming}
+                              />
+                            </div>
+                          );
+                        }
+                        // Fallback to standard code renderer for non-explicit JSON blocks while streaming or invalid
                       }
                     }
 
@@ -477,46 +515,6 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                   )}
                 </button>
 
-                {/* Apply Core AI Skills to this response */}
-                {onSendMessage && (
-                  <div className="relative" ref={refineMenuRef}>
-                    <button
-                      type="button"
-                      onClick={() => setIsRefineOpen(prev => !prev)}
-                      className="flex items-center gap-1 px-2 h-8 text-[11px] font-medium text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-                      title="Apply Core AI Skills (Note, Arrange, Cleanup)"
-                    >
-                      <Sliders className="w-3 h-3" />
-                      <span>Skills</span>
-                    </button>
-
-                    {isRefineOpen && (
-                      <div className="absolute bottom-full left-0 mb-1.5 w-60 bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-xl shadow-xl p-1.5 z-40 text-xs space-y-0.5">
-                        <div className="px-2 py-1 text-[10px] font-medium text-stone-400 border-b border-stone-100 dark:border-stone-800">
-                          Apply to this response
-                        </div>
-                        {[
-                          { label: 'NOTE · Capture all details', skills: ['note'] as CoreSkillId[], prompt: 'Apply NOTE to preserve every important detail, fact, number, and decision from the response above without omitting information:' },
-                          { label: 'ARRANGE · Structure & order', skills: ['arrange'] as CoreSkillId[], prompt: 'Apply ARRANGE to organize the response above into logical headings, sequence, and priorities without changing any facts:' },
-                          { label: 'CLEANUP · Remove clutter', skills: ['cleanup'] as CoreSkillId[], prompt: 'Apply CLEANUP to remove repetition, filler, and noise from the response above while preserving all important facts:' },
-                          { label: 'NOTE + ARRANGE + CLEANUP', skills: ['note', 'arrange', 'cleanup'] as CoreSkillId[], prompt: 'Apply NOTE + ARRANGE + CLEANUP to turn the response above into complete, organized, and refined knowledge:' },
-                        ].map(item => (
-                          <button
-                            key={item.label}
-                            type="button"
-                            onClick={() => {
-                              setIsRefineOpen(false);
-                              onSendMessage(`${item.prompt}\n\n${displayContent}`, item.skills);
-                            }}
-                            className="w-full text-left px-2 py-1.5 rounded-lg text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer truncate"
-                          >
-                            {item.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
               </div>
             )}
           </div>
@@ -526,12 +524,26 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   );
 };
 
-// Code Block with independent copy feedback state
+// Code Block with independent copy feedback state and optional filename label extraction
 const CodeBlock: React.FC<{ lang: string; codeText: string }> = ({ lang, codeText }) => {
   const [isCopied, setIsCopied] = useState(false);
 
+  let detectedFilename: string | null = null;
+  let cleanCode = codeText;
+  const lines = codeText.split('\n');
+  if (lines.length > 1) {
+    const firstLine = lines[0].trim();
+    const fnMatch =
+      firstLine.match(/^(?:\/\/|#|\/\*|<!--)\s*(?:filename|file):\s*([^\s*<>]+)\s*(?:\*\/|-->)?$/i) ||
+      firstLine.match(/^(?:\/\/|#)\s*([a-zA-Z0-9_.\-/]+\.[a-zA-Z0-9]+)$/);
+    if (fnMatch) {
+      detectedFilename = fnMatch[1];
+      cleanCode = lines.slice(1).join('\n');
+    }
+  }
+
   const handleCopy = () => {
-    navigator.clipboard.writeText(codeText);
+    navigator.clipboard.writeText(cleanCode);
     setIsCopied(true);
     setTimeout(() => setIsCopied(false), 2000);
   };
@@ -539,11 +551,18 @@ const CodeBlock: React.FC<{ lang: string; codeText: string }> = ({ lang, codeTex
   return (
     <div className="not-prose my-3 rounded-2xl overflow-hidden border border-stone-200 dark:border-stone-800 bg-stone-900 text-stone-100 shadow-xs">
       <div className="flex items-center justify-between px-3.5 py-2 bg-stone-800/80 border-b border-stone-700/80 text-xs font-mono text-stone-400">
-        <span>{lang || 'code'}</span>
+        <div className="flex items-center gap-2 min-w-0">
+          <span>{lang || 'code'}</span>
+          {detectedFilename && (
+            <span className="px-1.5 py-0.5 rounded bg-stone-700/70 text-stone-200 text-[11px] truncate max-w-[220px]">
+              {detectedFilename}
+            </span>
+          )}
+        </div>
         <button
           type="button"
           onClick={handleCopy}
-          className="flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
+          className="flex items-center gap-1 hover:text-white transition-colors cursor-pointer shrink-0"
         >
           {isCopied ? (
             <>
@@ -559,7 +578,7 @@ const CodeBlock: React.FC<{ lang: string; codeText: string }> = ({ lang, codeTex
         </button>
       </div>
       <pre className="p-4 text-xs font-mono overflow-x-auto leading-relaxed">
-        <code>{codeText}</code>
+        <code>{cleanCode}</code>
       </pre>
     </div>
   );

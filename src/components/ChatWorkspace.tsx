@@ -5,10 +5,10 @@ import { Sidebar } from './Sidebar.tsx';
 import { ChatComposer } from './ChatComposer.tsx';
 import { MessageItem } from './MessageItem.tsx';
 import {
+  AttachedFilePayload,
   Conversation,
   ChatMessage,
   EffortLevel,
-  CoreSkillId,
   SearchSource,
   ServerHealth,
   ModelStatus,
@@ -21,6 +21,7 @@ import {
   deleteUserConversation,
   generateTitle,
 } from '../lib/chatStorage.ts';
+import { getAuthHeaders } from '../lib/firebase.ts';
 import {
   Terminal,
   Sparkles,
@@ -30,12 +31,13 @@ import {
   Network,
   Table as TableIcon,
   Code2,
-  BookOpen,
-  Layers,
-  Eraser,
 } from 'lucide-react';
 import { WidgetCreatorModal } from './WidgetCreatorModal.tsx';
-import { CORE_SKILLS, CORE_SKILL_COMBINATIONS, normalizeCoreSkills } from '../skills/core_skills.ts';
+import type { WidgetActionEvent } from '../lib/widgets/types.ts';
+import {
+  formatWidgetActionMessage,
+  validateWidgetActionEvent,
+} from '../lib/widgets/helpers.ts';
 
 interface ChatWorkspaceProps {
   isDark: boolean;
@@ -89,11 +91,11 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
   const { user } = useAuth();
   const userId = user?.uid || 'guest';
 
-  // Last model selected by user, or default (migrates retired models)
+  // Last model selected by user, or default
   const [selectedModel, setSelectedModel] = useState<string>(() => {
     try {
       const stored = localStorage.getItem(LAST_MODEL_STORAGE_KEY);
-      if (stored && stored !== 'openai/gpt-oss-20b') {
+      if (stored) {
         return stored;
       }
       return 'meta/llama-3.3-70b-instruct';
@@ -125,8 +127,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [effort, setEffort] = useState<EffortLevel>('mid');
-  const [activeCoreSkills, setActiveCoreSkills] = useState<CoreSkillId[]>([]);
-  const [emptyStateTab, setEmptyStateTab] = useState<'core' | 'widgets'>('core');
   const [modelsHealth, setModelsHealth] = useState<ModelStatus[]>([]);
   const [isTestingModels, setIsTestingModels] = useState(false);
   const [searchStatus, setSearchStatus] = useState<{ status: string; query: string } | null>(null);
@@ -202,9 +202,10 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
 
     const fetchServerStatus = async () => {
       try {
+        const authHeaders = await getAuthHeaders();
         const [healthRes, modelsRes] = await Promise.all([
           fetch('/api/health'),
-          fetch('/api/models/health'),
+          fetch('/api/models/health', { headers: authHeaders }),
         ]);
 
         if (mounted && healthRes.ok) {
@@ -257,7 +258,8 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
       isPollingDiagnosticsRef.current = true;
       setIsTestingModels(true);
 
-      const triggerRes = await fetch('/api/models/test', { method: 'POST' });
+      const authHeaders = await getAuthHeaders();
+      const triggerRes = await fetch('/api/models/test', { method: 'POST', headers: authHeaders });
       if (!triggerRes.ok) {
         const errJson = await triggerRes.json().catch(() => ({}));
         console.warn('Diagnostics probe trigger error:', errJson);
@@ -274,7 +276,8 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
         await new Promise(r => setTimeout(r, 2000));
         if (!isPollingDiagnosticsRef.current) break;
 
-        const res = await fetch('/api/models/health');
+        const pollHeaders = await getAuthHeaders();
+        const res = await fetch('/api/models/health', { headers: pollHeaders });
         if (res.ok) {
           const data: ModelsHealthResponse = await res.json();
           if (Array.isArray(data.models)) {
@@ -356,7 +359,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     const updated = conversations.map(c => {
       if (c.id === id) {
         const u = { ...c, title: newTitle, updatedAt: new Date().toISOString() };
-        persistConversation(userId, u);
+        persistConversation(userId, u).catch(err => console.warn('Rename persistence warning:', err));
         return u;
       }
       return c;
@@ -369,7 +372,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     const updated = conversations.map(c => {
       if (c.id === id) {
         const u = { ...c, pinned: !c.pinned, updatedAt: new Date().toISOString() };
-        persistConversation(userId, u);
+        persistConversation(userId, u).catch(err => console.warn('Pin persistence warning:', err));
         return u;
       }
       return c;
@@ -382,28 +385,16 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     setEffort(newEffort);
     if (activeConversation) {
       const updated = { ...activeConversation, effort: newEffort, updatedAt: new Date().toISOString() };
-      persistConversation(userId, updated);
+      persistConversation(userId, updated).catch(err => console.warn('Effort persistence warning:', err));
       setConversations(prev => prev.map(c => (c.id === updated.id ? updated : c)));
     }
-  };
-
-  const handleToggleCoreSkill = (skillId: CoreSkillId) => {
-    setActiveCoreSkills(prev =>
-      prev.includes(skillId)
-        ? prev.filter(id => id !== skillId)
-        : normalizeCoreSkills([...prev, skillId])
-    );
-  };
-
-  const handleClearCoreSkills = () => {
-    setActiveCoreSkills([]);
   };
 
   // Core stream executor with first-token connection timeout & per-token chunk watchdog
   const executeChatStream = async (
     targetConv: Conversation,
     webSearch: boolean,
-    coreSkillsOverride?: CoreSkillId[]
+    currentAttachments?: AttachedFilePayload[]
   ) => {
     setApiError(null);
     setSearchStatus(null);
@@ -412,7 +403,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     let thinkingStartTime: number | null = null;
     let thinkingEndTime: number | null = null;
     let serverTotalDurationMs: number | null = null;
-    const requestedSkills = coreSkillsOverride ?? activeCoreSkills;
 
     // Placeholder assistant message
     const assistantMessageId = `msg_${streamStartTime}_a`;
@@ -423,7 +413,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
       createdAt: new Date(streamStartTime).toISOString(),
       sources: [],
       activities: [],
-      coreSkills: requestedSkills.length > 0 ? requestedSkills : undefined,
       totalDurationMs: 0,
     };
 
@@ -438,7 +427,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
-    // Filter out invalid, empty, or error messages
+    // Filter out invalid, empty, or error messages while preserving attachment context
     const sanitizedHistory = targetConv.messages
       .filter(
         m =>
@@ -447,7 +436,11 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
           m.content.trim().length > 0 &&
           !m.content.startsWith('⚠️ Request failed')
       )
-      .map(m => ({ role: m.role, content: m.content }));
+      .map(m => ({
+        role: m.role,
+        content: m.content,
+        ...(m.attachments && m.attachments.length > 0 ? { attachments: m.attachments } : {}),
+      }));
 
     // Client-side first-token timeout: 45 seconds to establish connection and receive headers
     let firstTokenTimeout: NodeJS.Timeout | null = setTimeout(() => {
@@ -466,18 +459,18 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     let accumulatedContent = '';
     let messageSources: SearchSource[] = [];
     let messageActivities: ActivityEvent[] = [];
-    let messageCoreSkills: CoreSkillId[] = [...requestedSkills];
 
     try {
+      const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
       const response = await fetch('/api/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           messages: sanitizedHistory,
           effort,
           webSearch,
           model: selectedModel,
-          coreSkills: requestedSkills,
+          ...(currentAttachments && currentAttachments.length > 0 ? { attachments: currentAttachments } : {}),
         }),
         signal: controller.signal,
       });
@@ -561,26 +554,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
             } catch {
               // ignore
             }
-          } else if (eventType === 'core_skills') {
-            try {
-              const skillData = JSON.parse(dataStr);
-              if (Array.isArray(skillData?.skills)) {
-                messageCoreSkills = normalizeCoreSkills(skillData.skills);
-                setConversations(prev =>
-                  prev.map(c => {
-                    if (c.id !== targetConv.id) return c;
-                    return {
-                      ...c,
-                      messages: c.messages.map(m =>
-                        m.id === assistantMessageId ? { ...m, coreSkills: messageCoreSkills } : m
-                      ),
-                    };
-                  })
-                );
-              }
-            } catch {
-              // ignore
-            }
           } else if (eventType === 'search_status') {
             try {
               const statusData = JSON.parse(dataStr);
@@ -629,7 +602,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
                           content: accumulatedContent,
                           sources: messageSources,
                           activities: messageActivities,
-                          coreSkills: messageCoreSkills.length > 0 ? messageCoreSkills : m.coreSkills,
                           totalDurationMs: currentElapsed,
                           thinkingDurationMs: currentThinking,
                         };
@@ -681,7 +653,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
             createdAt: new Date(streamStartTime).toISOString(),
             sources: messageSources,
             activities: messageActivities,
-            coreSkills: messageCoreSkills.length > 0 ? messageCoreSkills : undefined,
             totalDurationMs: finalTotalDurationMs,
             thinkingDurationMs: finalThinkingDurationMs,
           },
@@ -772,15 +743,17 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
   const handleSendMessage = async (
     text: string,
     webSearch: boolean,
-    coreSkillsOverride?: CoreSkillId[]
+    attachments?: AttachedFilePayload[]
   ) => {
-    if (!text.trim() || isGenerating) return;
+    if ((!text.trim() && (!attachments || attachments.length === 0)) || isGenerating) return;
 
     const userMessage: ChatMessage = {
       id: `msg_${Date.now()}_u`,
       role: 'user',
       content: text,
       createdAt: new Date().toISOString(),
+      usedWebSearch: webSearch,
+      ...(attachments && attachments.length > 0 ? { attachments } : {}),
     };
 
     let targetConv: Conversation;
@@ -807,7 +780,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
       setConversations(prev => prev.map(c => (c.id === targetConv.id ? targetConv : c)));
     }
 
-    await executeChatStream(targetConv, webSearch, coreSkillsOverride);
+    await executeChatStream(targetConv, webSearch, attachments);
   };
 
   // Stop generation
@@ -819,7 +792,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     }
   };
 
-  // Regenerate last response cleanly without stale state or duplicate user messages
+  // Regenerate last response cleanly preserving webSearch and attachments from last user turn
   const handleRegenerate = async () => {
     if (!activeConversation || activeConversation.messages.length === 0 || isGenerating) return;
 
@@ -832,9 +805,11 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
       }
     }
 
-    const lastAssistantSkills = lastAssistantIdx >= 0 ? msgs[lastAssistantIdx].coreSkills : undefined;
     const prunedMessages = lastAssistantIdx >= 0 ? msgs.slice(0, lastAssistantIdx) : msgs;
     if (prunedMessages.length === 0) return;
+
+    const lastUserMsg = [...prunedMessages].reverse().find(m => m.role === 'user');
+    const preserveWebSearch = Boolean(lastUserMsg?.usedWebSearch);
 
     const targetConv: Conversation = {
       ...activeConversation,
@@ -843,7 +818,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     };
 
     setConversations(prev => prev.map(c => (c.id === targetConv.id ? targetConv : c)));
-    await executeChatStream(targetConv, false, lastAssistantSkills);
+    await executeChatStream(targetConv, preserveWebSearch, lastUserMsg?.attachments);
   };
 
   const isEmptyConversation = !activeConversation || activeConversation.messages.length === 0;
@@ -987,53 +962,32 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
                 What can I help with?
               </h1>
 
-              {/* Mobile-Friendly Compact Skill Chips (Horizontal on mobile, clean cards on sm+) */}
+              {/* Mobile-Friendly Compact Starter Chips (Horizontal on mobile, clean cards on sm+) */}
               <div className="w-full max-w-2xl mb-3 sm:mb-6">
                 {/* Mobile horizontal strip */}
                 <div className="flex sm:hidden items-center gap-1.5 overflow-x-auto no-scrollbar py-1 px-1 justify-start">
-                  {CORE_SKILL_COMBINATIONS.map(combo => (
-                    <button
-                      key={combo.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveCoreSkills(combo.skills);
-                        setInitialPrompt(combo.examplePrompt);
-                      }}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-[#20201e] border border-stone-200/80 dark:border-stone-800 text-stone-700 dark:text-stone-300 text-xs font-medium shrink-0 active:scale-95 shadow-2xs"
-                    >
-                      <BookOpen className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      <span>{combo.label}</span>
-                    </button>
-                  ))}
+                  {STARTER_PROMPTS.map((card, i) => {
+                    const Icon = card.icon;
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => handleSendMessage(card.prompt, false)}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-[#20201e] border border-stone-200/80 dark:border-stone-800 text-stone-700 dark:text-stone-300 text-xs font-medium shrink-0 active:scale-95 shadow-2xs"
+                      >
+                        <Icon className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                        <span>{card.title.split('–')[0].trim()}</span>
+                      </button>
+                    );
+                  })}
                 </div>
 
-                {/* Desktop grid with clean Core Skills / Interactive Widgets switcher */}
+                {/* Desktop interactive capabilities grid */}
                 <div className="hidden sm:block">
                   <div className="flex items-center justify-between mb-2.5 px-1">
-                    <div className="flex items-center gap-1 p-0.5 rounded-lg bg-stone-100 dark:bg-stone-800/80 border border-stone-200/60 dark:border-stone-700/60">
-                      <button
-                        type="button"
-                        onClick={() => setEmptyStateTab('core')}
-                        className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                          emptyStateTab === 'core'
-                            ? 'bg-white dark:bg-[#232321] text-stone-900 dark:text-stone-100 shadow-2xs'
-                            : 'text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
-                        }`}
-                      >
-                        Core AI Skills
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEmptyStateTab('widgets')}
-                        className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                          emptyStateTab === 'widgets'
-                            ? 'bg-white dark:bg-[#232321] text-stone-900 dark:text-stone-100 shadow-2xs'
-                            : 'text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
-                        }`}
-                      >
-                        Interactive Widgets
-                      </button>
-                    </div>
+                    <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
+                      Interactive Widgets
+                    </span>
 
                     <button
                       type="button"
@@ -1041,100 +995,33 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
                       className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-400 text-stone-950 hover:bg-amber-300 active:scale-95 transition-all shadow-2xs cursor-pointer"
                     >
                       <Sparkles className="w-3.5 h-3.5" />
-                      <span>Component Creator</span>
+                      <span>Widget Studio</span>
                     </button>
                   </div>
 
-                  {emptyStateTab === 'core' ? (
-                    <div className="space-y-2.5 text-left">
-                      <div className="grid grid-cols-3 gap-2">
-                        {CORE_SKILLS.map(skill => {
-                          const Icon = skill.id === 'note' ? BookOpen : skill.id === 'arrange' ? Layers : Eraser;
-                          const isSelected = activeCoreSkills.includes(skill.id);
-                          return (
-                            <button
-                              key={skill.id}
-                              type="button"
-                              onClick={() => {
-                                handleToggleCoreSkill(skill.id);
-                                if (!isSelected && !initialPrompt) {
-                                  setInitialPrompt(skill.examplePrompt);
-                                }
-                              }}
-                              className={`p-3 rounded-xl border transition-all text-left cursor-pointer ${
-                                isSelected
-                                  ? 'bg-amber-400/15 dark:bg-amber-400/10 border-amber-400 shadow-xs'
-                                  : 'bg-white dark:bg-[#20201e] border-stone-200/80 dark:border-stone-800 hover:border-amber-400/80'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2 mb-1">
-                                <div className="flex items-center gap-1.5">
-                                  <Icon className={`w-4 h-4 shrink-0 ${isSelected ? 'text-amber-600 dark:text-amber-400' : 'text-stone-400'}`} />
-                                  <span className="text-xs font-semibold text-stone-900 dark:text-stone-100">
-                                    {skill.name}
-                                  </span>
-                                </div>
-                                <span className="text-[11px] text-stone-400 truncate">{skill.corePrinciple}</span>
-                              </div>
-                              <p className="text-xs text-stone-500 dark:text-stone-400 line-clamp-2 leading-relaxed">
-                                {skill.purpose}
-                              </p>
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2">
-                        {CORE_SKILL_COMBINATIONS.map(combo => (
-                          <button
-                            key={combo.id}
-                            type="button"
-                            onClick={() => {
-                              setActiveCoreSkills(combo.skills);
-                              setInitialPrompt(combo.examplePrompt);
-                            }}
-                            className="p-2.5 rounded-xl bg-white dark:bg-[#20201e] border border-stone-200/80 dark:border-stone-800 hover:border-amber-400/80 dark:hover:border-amber-400/60 active:scale-98 transition-all text-left cursor-pointer"
-                          >
-                            <div className="flex items-center justify-between gap-2 mb-0.5">
-                              <span className="text-xs font-semibold text-stone-900 dark:text-stone-100">
-                                {combo.label}
-                              </span>
-                              <span className="text-[11px] text-amber-700 dark:text-amber-400 font-medium truncate">
-                                {combo.outcome}
-                              </span>
-                            </div>
-                            <p className="text-xs text-stone-500 dark:text-stone-400 line-clamp-1">
-                              {combo.description}
-                            </p>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-2 sm:gap-2.5 text-left">
-                      {STARTER_PROMPTS.map((card, i) => {
-                        const Icon = card.icon;
-                        return (
-                          <button
-                            key={i}
-                            type="button"
-                            onClick={() => handleSendMessage(card.prompt, false)}
-                            className="p-3 rounded-xl bg-white dark:bg-[#20201e] border border-stone-200/80 dark:border-stone-800 hover:border-amber-400/80 dark:hover:border-amber-400/60 active:scale-98 transition-all text-left group shadow-xs cursor-pointer hover:shadow-sm"
-                          >
-                            <div className="flex items-center gap-2 mb-1">
-                              <Icon className="w-4 h-4 text-stone-400 group-hover:text-amber-500 transition-colors shrink-0" />
-                              <span className="text-xs font-semibold text-stone-900 dark:text-stone-100">
-                                {card.title}
-                              </span>
-                            </div>
-                            <p className="text-xs text-stone-500 dark:text-stone-400 line-clamp-1 leading-relaxed">
-                              {card.description}
-                            </p>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                  <div className="grid grid-cols-2 gap-2 sm:gap-2.5 text-left">
+                    {STARTER_PROMPTS.map((card, i) => {
+                      const Icon = card.icon;
+                      return (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => handleSendMessage(card.prompt, false)}
+                          className="p-3 rounded-xl bg-white dark:bg-[#20201e] border border-stone-200/80 dark:border-stone-800 hover:border-amber-400/80 dark:hover:border-amber-400/60 active:scale-98 transition-all text-left group shadow-xs cursor-pointer hover:shadow-sm"
+                        >
+                          <div className="flex items-center gap-2 mb-1">
+                            <Icon className="w-4 h-4 text-stone-400 group-hover:text-amber-500 transition-colors shrink-0" />
+                            <span className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+                              {card.title}
+                            </span>
+                          </div>
+                          <p className="text-xs text-stone-500 dark:text-stone-400 line-clamp-1 leading-relaxed">
+                            {card.description}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -1146,9 +1033,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
                   isGenerating={isGenerating}
                   effort={effort}
                   onEffortChange={handleEffortChange}
-                  activeCoreSkills={activeCoreSkills}
-                  onToggleCoreSkill={handleToggleCoreSkill}
-                  onClearCoreSkills={handleClearCoreSkills}
                   searchStatus={searchStatus}
                   initialPrompt={initialPrompt}
                   isCentered={true}
@@ -1168,12 +1052,16 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
                   <MessageItem
                     key={msg.id}
                     message={msg}
+                    userId={userId}
+                    conversationId={activeConversation.id}
                     isStreaming={isLastAssistant && isGenerating}
                     onRegenerate={handleRegenerate}
                     canRegenerate={isLastAssistant && !isGenerating}
-                    onSendMessage={(prompt, coreSkillsOverride) =>
-                      handleSendMessage(prompt, false, coreSkillsOverride)
-                    }
+                    onSendMessage={prompt => handleSendMessage(prompt, false)}
+                    onWidgetAction={(event: WidgetActionEvent) => {
+                      if (!validateWidgetActionEvent(event)) return;
+                      handleSendMessage(formatWidgetActionMessage(event), false);
+                    }}
                     globalShowWork={showWork}
                   />
                 );
@@ -1192,9 +1080,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
               isGenerating={isGenerating}
               effort={effort}
               onEffortChange={handleEffortChange}
-              activeCoreSkills={activeCoreSkills}
-              onToggleCoreSkill={handleToggleCoreSkill}
-              onClearCoreSkills={handleClearCoreSkills}
               searchStatus={searchStatus}
               initialPrompt={initialPrompt}
               onOpenWidgetCreator={() => setIsWidgetCreatorOpen(true)}

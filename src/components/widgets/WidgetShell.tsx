@@ -1,0 +1,165 @@
+import React, { Component, ErrorInfo, ReactNode } from 'react';
+import { AlertTriangle, Inbox, Loader2, RotateCcw } from 'lucide-react';
+
+export const WIDGET_CARD_CLASS =
+  'my-3 rounded-2xl border border-stone-200/85 dark:border-stone-800 bg-white/95 dark:bg-stone-900/90 shadow-xs overflow-hidden transition-colors';
+
+export const WIDGET_HEADER_CLASS =
+  'px-4 py-3 bg-stone-50/80 dark:bg-stone-800/40 border-b border-stone-200/75 dark:border-stone-800 flex items-center justify-between gap-3 flex-wrap';
+
+export const WIDGET_FOOTER_CLASS =
+  'px-4 py-2.5 bg-stone-50/70 dark:bg-stone-800/30 border-t border-stone-200/70 dark:border-stone-800 flex items-center justify-between gap-2 flex-wrap';
+
+export const WIDGET_BTN_SECONDARY =
+  'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-xs font-medium text-stone-700 dark:text-stone-200 hover:border-amber-400/80 hover:text-stone-900 dark:hover:text-white transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed';
+
+export const WIDGET_BTN_PRIMARY =
+  'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-semibold transition-colors cursor-pointer shadow-2xs disabled:opacity-45 disabled:cursor-not-allowed';
+
+interface WidgetShellHeaderProps {
+  icon: ReactNode;
+  title: string;
+  subtitle?: string;
+  meta?: string;
+  actions?: ReactNode;
+}
+
+export const WidgetHeader: React.FC<WidgetShellHeaderProps> = ({
+  icon,
+  title,
+  subtitle,
+  meta,
+  actions,
+}) => (
+  <div className={WIDGET_HEADER_CLASS}>
+    <div className="flex items-start gap-2.5 min-w-0">
+      <span className="mt-0.5 text-amber-600 dark:text-amber-400 shrink-0">{icon}</span>
+      <div className="min-w-0">
+        <div className="flex items-baseline gap-2 flex-wrap">
+          <h4 className="text-sm font-semibold text-stone-900 dark:text-stone-100 leading-snug">
+            {title}
+          </h4>
+          {meta && (
+            <span className="text-[11px] font-mono tabular-nums text-stone-500 dark:text-stone-400">
+              {meta}
+            </span>
+          )}
+        </div>
+        {subtitle && (
+          <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 leading-snug">
+            {subtitle}
+          </p>
+        )}
+      </div>
+    </div>
+    {actions && <div className="flex items-center gap-1.5 flex-wrap">{actions}</div>}
+  </div>
+);
+
+export const WidgetEmptyState: React.FC<{
+  title: string;
+  description: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}> = ({ title, description, actionLabel, onAction }) => (
+  <div className="px-4 py-8 text-center flex flex-col items-center justify-center gap-2">
+    <Inbox className="w-6 h-6 text-stone-400 dark:text-stone-500" />
+    <p className="text-xs font-semibold text-stone-700 dark:text-stone-200">{title}</p>
+    <p className="text-xs text-stone-500 dark:text-stone-400 max-w-sm">{description}</p>
+    {actionLabel && onAction && (
+      <button type="button" onClick={onAction} className={`${WIDGET_BTN_SECONDARY} mt-1`}>
+        <RotateCcw className="w-3.5 h-3.5" />
+        <span>{actionLabel}</span>
+      </button>
+    )}
+  </div>
+);
+
+export const WidgetLoadingCard: React.FC<{ label?: string }> = ({
+  label = 'Building interactive widget…',
+}) => (
+  <div className={WIDGET_CARD_CLASS}>
+    <div className="px-4 py-3.5 flex items-center gap-2.5 text-xs text-stone-600 dark:text-stone-300">
+      <Loader2 className="w-4 h-4 text-amber-500 animate-spin shrink-0" />
+      <span className="font-medium">{label}</span>
+    </div>
+  </div>
+);
+
+export const WidgetErrorCard: React.FC<{
+  title?: string;
+  error: string;
+  fallbackText?: string;
+  rawPayload?: string;
+}> = ({ title = 'Unable to render widget', error, fallbackText, rawPayload }) => {
+  const [showRaw, setShowRaw] = React.useState(false);
+
+  return (
+    <div className="my-3 rounded-2xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/25 overflow-hidden">
+      <div className="px-4 py-3 flex items-start justify-between gap-3">
+        <div className="flex items-start gap-2.5 min-w-0">
+          <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+          <div className="min-w-0 space-y-1">
+            <h4 className="text-xs font-semibold text-stone-900 dark:text-stone-100">{title}</h4>
+            <p className="text-xs text-stone-600 dark:text-stone-300">{error}</p>
+            {fallbackText && (
+              <p className="text-xs text-stone-700 dark:text-stone-200 whitespace-pre-wrap pt-1 border-t border-amber-200/70 dark:border-amber-800/50">
+                {fallbackText}
+              </p>
+            )}
+          </div>
+        </div>
+        {rawPayload && (
+          <button
+            type="button"
+            onClick={() => setShowRaw(prev => !prev)}
+            className={WIDGET_BTN_SECONDARY}
+          >
+            {showRaw ? 'Hide details' : 'View details'}
+          </button>
+        )}
+      </div>
+      {showRaw && rawPayload && (
+        <pre className="px-4 py-3 text-[11px] font-mono bg-stone-900 text-stone-200 overflow-x-auto border-t border-stone-800 max-h-52">
+          {rawPayload}
+        </pre>
+      )}
+    </div>
+  );
+};
+
+interface BoundaryProps {
+  fallbackTitle?: string;
+  fallbackText?: string;
+  children: ReactNode;
+}
+
+interface BoundaryState {
+  hasError: boolean;
+  errorMessage: string;
+}
+
+export class WidgetErrorBoundary extends Component<BoundaryProps, BoundaryState> {
+  state: BoundaryState = { hasError: false, errorMessage: '' };
+
+  static getDerivedStateFromError(err: Error): BoundaryState {
+    return { hasError: true, errorMessage: err?.message || 'Unexpected rendering error.' };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('WidgetErrorBoundary caught error:', error, info.componentStack);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <WidgetErrorCard
+          title={this.props.fallbackTitle || 'Widget recovered from an error'}
+          error={this.state.errorMessage}
+          fallbackText={this.props.fallbackText}
+        />
+      );
+    }
+    return this.props.children;
+  }
+}

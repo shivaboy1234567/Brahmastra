@@ -99,7 +99,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isDark, onToggleDark }
       <main className="flex-1 max-w-5xl mx-auto px-4 sm:px-6 py-10 sm:py-20 flex flex-col items-center text-center">
         {/* Subtle marker yellow highlight kicker */}
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#FDE047]/30 dark:bg-[#FACC15]/20 border border-[#FDE047]/80 dark:border-[#FACC15]/40 text-[11px] sm:text-xs font-medium text-stone-800 dark:text-stone-200 mb-5 sm:mb-6 max-w-[95vw] text-center">
-          <span className="truncate">Core AI Skills · NOTE · ARRANGE · CLEANUP</span>
+          <span className="truncate">NVIDIA NIM · Interactive Widgets · Live Search</span>
         </div>
 
         <h1 className="text-3xl sm:text-5xl md:text-6xl font-bold tracking-tight text-stone-900 dark:text-stone-100 mb-4 sm:mb-6 max-w-3xl leading-[1.16]">
@@ -111,7 +111,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isDark, onToggleDark }
         </h1>
 
         <p className="text-base sm:text-xl text-stone-600 dark:text-stone-300 max-w-2xl mb-8 sm:mb-10 leading-relaxed font-normal">
-          A distraction-free conversational AI workspace. Brahmāstra pairs NVIDIA NIM inference with live web grounding, interactive widgets, and Core AI Skills to preserve knowledge, improve structure, and remove noise.
+          A distraction-free conversational AI workspace. Brahmāstra pairs NVIDIA NIM inference with live web grounding and interactive widgets for clear, verifiable thinking.
         </p>
 
         {/* Primary CTA Button */}
@@ -193,14 +193,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isDark, onToggleDark }
                   <Cpu className="w-5 h-5" />
                 </div>
                 <h3 className="text-base font-semibold text-stone-900 dark:text-stone-100 mb-2">
-                  Core AI Skills Engine
+                  Interactive Widgets Engine
                 </h3>
                 <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
-                  Activate NOTE, ARRANGE, and CLEANUP individually or together to capture every detail, organize scattered information, and remove noise without fabrication.
+                  Generates live diagrams, sortable comparison tables, interactive checklists, calculators, and SVG visuals directly inside responses.
                 </p>
               </div>
-              <div className="mt-6 pt-4 border-t border-stone-100 dark:border-stone-800/80 text-xs font-mono text-stone-500 dark:text-stone-400">
-                NOTE · ARRANGE · CLEANUP
+              <div className="mt-6 pt-4 border-t border-stone-100 dark:border-stone-800/80 text-xs text-stone-500 dark:text-stone-400">
+                Diagrams · Tables · Checklists · Calculators
               </div>
             </div>
 
@@ -283,7 +283,7 @@ NVIDIA_BASE_URL=https://integrate.api.nvidia.com/v1`}
 
       {/* Footer */}
       <footer className="py-6 border-t border-stone-200/80 dark:border-stone-800/80 text-center text-xs text-stone-500 dark:text-stone-400">
-        <p>Brahmāstra AI · Preserve knowledge. Improve its structure. Remove its noise.</p>
+        <p>Brahmāstra AI · Minimalist Intelligence. Real-Time Grounding.</p>
       </footer>
     </div>
   );

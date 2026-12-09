@@ -211,3 +211,78 @@ export function evaluateSafeFormula(
     return null;
   }
 }
+
+/**
+ * Validates a formula syntax and checks that every referenced identifier is either
+ * a supported math constant/function or one of the declared input variable IDs.
+ */
+export function validateSafeFormula(
+  formula: string,
+  allowedVariables?: string[]
+): { valid: boolean; error?: string; variables: string[] } {
+  if (!formula || typeof formula !== 'string' || !formula.trim()) {
+    return { valid: false, error: 'Formula expression is empty.', variables: [] };
+  }
+  if (formula.length > 500) {
+    return { valid: false, error: 'Formula exceeds maximum length (500 characters).', variables: [] };
+  }
+
+  try {
+    const tokens = tokenize(formula);
+    const referencedVars = new Set<string>();
+    let depth = 0;
+
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (tok.type === 'paren') {
+        depth += tok.value === '(' ? 1 : -1;
+        if (depth < 0) {
+          return { valid: false, error: 'Unbalanced closing parenthesis.', variables: [] };
+        }
+      } else if (tok.type === 'ident') {
+        const next = tokens[i + 1];
+        if (next?.type === 'paren' && next.value === '(') {
+          const fnName = tok.value.startsWith('Math.') ? tok.value.slice(5) : tok.value;
+          if (!ALLOWED_MATH_FUNCTIONS[fnName]) {
+            return {
+              valid: false,
+              error: `Unsupported function "${tok.value}". Allowed: ${Object.keys(ALLOWED_MATH_FUNCTIONS).join(', ')}.`,
+              variables: [],
+            };
+          }
+        } else if (tok.value !== 'Math.PI' && tok.value !== 'PI' && tok.value !== 'Math.E' && tok.value !== 'E') {
+          referencedVars.add(tok.value);
+          if (allowedVariables && !allowedVariables.includes(tok.value)) {
+            return {
+              valid: false,
+              error: `Unknown variable "${tok.value}".`,
+              variables: Array.from(referencedVars),
+            };
+          }
+        }
+      }
+    }
+
+    if (depth !== 0) {
+      return { valid: false, error: 'Unclosed parenthesis in formula.', variables: Array.from(referencedVars) };
+    }
+
+    const probeVars: Record<string, number> = {};
+    for (const v of referencedVars) {
+      probeVars[v] = 1;
+    }
+    const check = evaluateSafeFormula(formula, probeVars);
+    if (check === null && referencedVars.size === 0) {
+      return { valid: false, error: 'Formula could not be evaluated.', variables: [] };
+    }
+
+    return { valid: true, variables: Array.from(referencedVars) };
+  } catch (err) {
+    return {
+      valid: false,
+      error: err instanceof Error ? err.message : 'Invalid formula syntax.',
+      variables: [],
+    };
+  }
+}
+

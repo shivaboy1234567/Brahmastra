@@ -94,6 +94,14 @@ export function resolveModelEndpoint(modelId: string): string {
   return modelId;
 }
 
+export function isSupportedModelId(modelId: string): boolean {
+  if (!modelId || typeof modelId !== 'string') return false;
+  const resolved = resolveModelEndpoint(modelId.trim());
+  return TARGET_MODELS.some(
+    m => m.id === modelId.trim() || m.id === resolved || Boolean(m.aliases?.includes(modelId.trim()))
+  );
+}
+
 /**
  * Tests an individual model with a lightweight dry probe (2 tokens max)
  * Accurately classifies HTTP 200, 400, 401, 403, 404, 410, 429, 5xx, timeouts, and connection errors.

@@ -1,6 +1,6 @@
 {
   "name": "Brahmāstra — Minimal AI Chatbot",
-  "description": "Minimalist AI chatbot powered by NVIDIA NIM inference with Core AI Skills (NOTE, ARRANGE, CLEANUP), real-time web search grounding, Firebase Google authentication, and interactive widgets.",
+  "description": "Minimalist AI chatbot powered by NVIDIA NIM inference with real-time web search grounding, Firebase Google authentication, and interactive widgets.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

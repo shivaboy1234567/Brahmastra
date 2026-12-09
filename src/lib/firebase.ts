@@ -83,3 +83,21 @@ export async function loginWithGoogle(): Promise<User> {
 export async function logoutUser(): Promise<void> {
   await signOut(auth);
 }
+
+// Helper for attaching Firebase ID token to backend requests
+export async function getAuthHeaders(extraHeaders: Record<string, string> = {}): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { ...extraHeaders };
+  const currentUser = auth.currentUser;
+  if (currentUser) {
+    try {
+      const idToken = await currentUser.getIdToken();
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+      }
+    } catch (err) {
+      console.warn('Could not retrieve Firebase ID token:', err);
+    }
+  }
+  return headers;
+}
+

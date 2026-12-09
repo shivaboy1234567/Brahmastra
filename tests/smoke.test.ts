@@ -558,59 +558,455 @@ describe('Modular AI Skills Architecture & 5s Probe Timeout Tests', () => {
     assert.ok(promptMax.includes('type: "checklist"'));
     assert.ok(promptMax.includes('type: "calculator"'));
   });
+});
 
-  it('verifies Brahmāstra Core AI Skills (NOTE, ARRANGE, CLEANUP), combinations, and Rule #4 auto-detection', async () => {
+describe('Milestone L2 — Assistant Capability Router, Tools, Files, Context & Security', () => {
+  it('routes all 8 assistant capabilities cleanly without unnecessary web search', async () => {
+    const { detectAssistantCapability } = await import('../src/assistant/capabilities.ts');
+    const { shouldPerformWebSearch } = await import('../src/server/search.ts');
+
+    // Scenario 1: Coding task without web search
+    const codeMsg = 'Write a Python function to reverse a linked list';
+    assert.strictEqual(shouldPerformWebSearch(codeMsg), false);
+    const codeRoute = detectAssistantCapability({ message: codeMsg });
+    assert.strictEqual(codeRoute.primary, 'coding');
+    assert.strictEqual(codeRoute.suggestedTools.includes('web_search'), false);
+
+    // Scenario 2: Latest official documentation triggers web search
+    const docsMsg = 'Find the latest official documentation for React 19 server actions';
+    assert.strictEqual(shouldPerformWebSearch(docsMsg), true);
+    const docsRoute = detectAssistantCapability({ message: docsMsg });
+    assert.strictEqual(docsRoute.primary, 'web_search');
+    assert.ok(docsRoute.suggestedTools.includes('web_search'));
+
+    // Scenario 3: Uploaded file routes to uploaded_files
+    const fileRoute = detectAssistantCapability({ message: 'Summarize this config', hasAttachments: true });
+    assert.strictEqual(fileRoute.primary, 'uploaded_files');
+    assert.ok(fileRoute.suggestedTools.includes('inspect_uploaded_files'));
+
+    // Scenario 4: Basic factual explanation without search
+    const explainMsg = 'What is photosynthesis?';
+    assert.strictEqual(shouldPerformWebSearch(explainMsg), false);
+    const explainRoute = detectAssistantCapability({ message: explainMsg });
+    assert.strictEqual(explainRoute.primary, 'explanation');
+
+    // Scenario 5: Calculation routes to calculations_tools + safe_calculator
+    const calcRoute = detectAssistantCapability({ message: 'Calculate (125 * 48) + sqrt(144)' });
+    assert.strictEqual(calcRoute.primary, 'calculations_tools');
+    assert.ok(calcRoute.suggestedTools.includes('safe_calculator'));
+
+    // Capability 6: Notes & organization (unified capability, not separate chatbot)
+    const notesRoute = detectAssistantCapability({ message: 'Organize and clean up these messy notes into action items' });
+    assert.strictEqual(notesRoute.primary, 'notes_organization');
+
+    // Capability 7: Writing & editing
+    const writingRoute = detectAssistantCapability({ message: 'Draft a polite follow-up email to a client' });
+    assert.strictEqual(writingRoute.primary, 'writing');
+
+    // Capability 8: General assistance
+    const generalRoute = detectAssistantCapability({ message: 'Hello there!' });
+    assert.strictEqual(generalRoute.primary, 'general');
+  });
+
+  it('decodes HTML entities cleanly in web search snippets and titles', async () => {
+    const { decodeHtmlEntities } = await import('../src/server/search.ts');
+    assert.strictEqual(
+      decodeHtmlEntities('React &amp; TypeScript &#x27;Strict&#x27; Guide &mdash; 2026'),
+      "React & TypeScript 'Strict' Guide — 2026"
+    );
+  });
+
+  it('validates and extracts supported UTF-8 files while rejecting unsupported, binary, and oversized files', async () => {
     const {
-      CORE_SKILLS,
-      CORE_SKILL_COMBINATIONS,
-      resolveCoreSkillCombination,
-      detectCoreSkillsFromPrompt,
-      compileSkillsSystemPrompt,
-    } = await import('../src/skills/index.ts');
+      buildFilePayloadFromText,
+      validateServerAttachments,
+      MAX_FILE_SIZE_BYTES,
+    } = await import('../src/lib/fileUpload.ts');
 
-    assert.strictEqual(CORE_SKILLS.length, 3, 'Only three core skills exist: NOTE, ARRANGE, and CLEANUP');
-    assert.deepStrictEqual(
-      CORE_SKILLS.map(s => s.name),
-      ['NOTE', 'ARRANGE', 'CLEANUP']
-    );
-    assert.strictEqual(CORE_SKILL_COMBINATIONS.length, 4);
+    // Valid JSON file
+    const jsonRes = buildFilePayloadFromText({
+      name: 'users.json',
+      rawText: JSON.stringify({ users: [{ name: 'Alice', role: 'admin' }] }, null, 2),
+    });
+    assert.strictEqual(jsonRes.ok, true);
+    if (jsonRes.ok) {
+      assert.strictEqual(jsonRes.file.extension, '.json');
+      assert.ok(jsonRes.file.lineCount >= 5);
+    }
 
-    assert.strictEqual(
-      resolveCoreSkillCombination(['arrange', 'note']).outcome,
-      'Detailed, structured notes.'
-    );
-    assert.strictEqual(
-      resolveCoreSkillCombination(['cleanup', 'note']).outcome,
-      'Clean, comprehensive notes.'
-    );
-    assert.strictEqual(
-      resolveCoreSkillCombination(['cleanup', 'arrange']).outcome,
-      'Organized, clutter-free information.'
-    );
-    assert.strictEqual(
-      resolveCoreSkillCombination(['cleanup', 'note', 'arrange']).outcome,
-      'Complete, organized and refined knowledge.'
-    );
+    // Reject unsupported extension (.pdf)
+    const pdfRes = buildFilePayloadFromText({
+      name: 'report.pdf',
+      rawText: '%PDF-1.4 fake pdf',
+    });
+    assert.strictEqual(pdfRes.ok, false);
+    if (!pdfRes.ok) {
+      assert.ok(pdfRes.error.includes('Unsupported file'));
+    }
 
-    // Rule #4: Never activate a skill unnecessarily
-    assert.deepStrictEqual(detectCoreSkillsFromPrompt('hello'), []);
-    assert.deepStrictEqual(detectCoreSkillsFromPrompt('write a function to sort numbers'), []);
+    // Reject binary null-byte payload
+    const binRes = buildFilePayloadFromText({
+      name: 'notes.txt',
+      rawText: 'hello\u0000binary\u0000world',
+    });
+    assert.strictEqual(binRes.ok, false);
 
-    // Accurate activation on matching requests
-    assert.deepStrictEqual(
-      detectCoreSkillsFromPrompt('Please take detailed notes and organize these scattered points'),
-      ['note', 'arrange']
-    );
-    assert.deepStrictEqual(
-      detectCoreSkillsFromPrompt('Clean up duplicates and remove clutter from this text'),
-      ['cleanup']
-    );
+    // Reject oversized file (>200KB)
+    const bigRes = buildFilePayloadFromText({
+      name: 'huge.txt',
+      rawText: 'a'.repeat(MAX_FILE_SIZE_BYTES + 100),
+      sizeBytes: MAX_FILE_SIZE_BYTES + 100,
+    });
+    assert.strictEqual(bigRes.ok, false);
 
-    const promptWithCore = compileSkillsSystemPrompt('mid', ['note', 'arrange', 'cleanup']);
-    assert.ok(promptWithCore.includes('BRAHMĀSTRA — CORE AI SKILLS'));
-    assert.ok(promptWithCore.includes('Active Skills: NOTE + ARRANGE + CLEANUP'));
-    assert.ok(promptWithCore.includes('Complete, organized and refined knowledge.'));
+    // Server attachment validation
+    const serverCheck = validateServerAttachments([
+      { name: 'app.py', content: 'def add(a, b):\n    return a + b\n', sizeBytes: 32 },
+      { name: 'bad.exe', content: 'MZ', sizeBytes: 2 },
+    ]);
+    assert.strictEqual(serverCheck.valid.length, 1);
+    assert.strictEqual(serverCheck.errors.length, 1);
+  });
+
+  it('executes safe_calculator and inspect_uploaded_files through the typed tool registry', async () => {
+    const { executeRegisteredTool, extractCalculatorExpression } = await import('../src/server/tools.ts');
+
+    const expr = extractCalculatorExpression('Calculate (125 * 48) + sqrt(144)');
+    assert.ok(expr);
+
+    const calcRes = await executeRegisteredTool<{ formatted: string; result: number }>('safe_calculator', {
+      expression: expr!,
+    });
+    assert.strictEqual(calcRes.ok, true);
+    assert.strictEqual(calcRes.data?.result, 6012);
+    assert.strictEqual(calcRes.data?.formatted, '6012');
+
+    // Reject unsafe code injection in calculator tool
+    const badCalc = await executeRegisteredTool('safe_calculator', {
+      expression: 'process.exit(1)',
+    });
+    assert.strictEqual(badCalc.ok, false);
+
+    // File inspector tool
+    const fileRes = await executeRegisteredTool<{ files: unknown[]; summaries: { name: string }[] }>(
+      'inspect_uploaded_files',
+      { attachments: [{ name: 'data.csv', content: 'name,score\nAlice,95\nBob,88', sizeBytes: 25 }] }
+    );
+    assert.strictEqual(fileRes.ok, true);
+    assert.strictEqual(fileRes.data?.files.length, 1);
+    assert.strictEqual(fileRes.data?.summaries[0].name, 'data.csv');
+  });
+
+  it('compresses long conversations cleanly while preserving initial anchor and uploaded files', async () => {
+    const { buildConversationContext } = await import('../src/assistant/context.ts');
+    const { buildFilePayloadFromText } = await import('../src/lib/fileUpload.ts');
+
+    const attached = buildFilePayloadFromText({
+      name: 'schema.json',
+      rawText: '{"version": 2, "items": ["a", "b"]}',
+    });
+    assert.strictEqual(attached.ok, true);
+
+    const history = Array.from({ length: 18 }, (_, i) => ({
+      role: (i % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
+      content: `Turn ${i + 1}: ${i === 0 ? 'Initial anchor topic about Brahmāstra architecture' : 'Follow up discussion details'}`,
+      ...(i === 0 && attached.ok ? { attachments: [attached.file] } : {}),
+    }));
+
+    const ctx = buildConversationContext(history, [], { maxRecentMessages: 8 });
+    assert.strictEqual(ctx.droppedCount, 10);
+    assert.strictEqual(ctx.messages[0].role, 'system');
+    assert.ok(ctx.messages[0].content.includes('Initial anchor topic about Brahmāstra architecture'));
+    assert.ok(ctx.messages[0].content.includes('<uploaded_file name="schema.json"'));
+    assert.strictEqual(ctx.preservedAttachmentNames.includes('schema.json'), true);
+  });
+
+  it('enforces Firebase ID token auth, rate limiting, model allowlist, and hardened SVG sanitization', async () => {
+    const { createRequireFirebaseAuth } = await import('../src/server/auth.ts');
+    const { SlidingWindowRateLimiter } = await import('../src/server/rateLimit.ts');
+    const { isSupportedModelId } = await import('../src/server/modelTester.ts');
+    const { sanitizeSvgMarkup } = await import('../src/lib/svgSanitizer.ts');
+
+    // Mock Express req/res for auth middleware checks
+    const makeRes = () => {
+      const state: { statusCode: number; body: any } = { statusCode: 200, body: null };
+      const res: any = {
+        status(code: number) {
+          state.statusCode = code;
+          return res;
+        },
+        json(payload: any) {
+          state.body = payload;
+          return res;
+        },
+      };
+      return { res, state };
+    };
+
+    const middleware = createRequireFirebaseAuth(async token => {
+      if (token === 'valid-token') return { uid: 'user-123', email: 'test@example.com' };
+      const err: any = new Error('Token expired');
+      err.code = 'auth/id-token-expired';
+      throw err;
+    });
+
+    // Missing header -> 401
+    {
+      const { res, state } = makeRes();
+      let nextCalled = false;
+      await middleware({ headers: {} } as any, res, () => { nextCalled = true; });
+      assert.strictEqual(nextCalled, false);
+      assert.strictEqual(state.statusCode, 401);
+    }
+
+    // Expired token -> 401
+    {
+      const { res, state } = makeRes();
+      let nextCalled = false;
+      await middleware({ headers: { authorization: 'Bearer expired-token' } } as any, res, () => { nextCalled = true; });
+      assert.strictEqual(nextCalled, false);
+      assert.strictEqual(state.statusCode, 401);
+    }
+
+    // Valid token -> passes and attaches authUser
+    {
+      const { res } = makeRes();
+      const req: any = { headers: { authorization: 'Bearer valid-token' } };
+      let nextCalled = false;
+      await middleware(req, res, () => { nextCalled = true; });
+      assert.strictEqual(nextCalled, true);
+      assert.strictEqual(req.authUser?.uid, 'user-123');
+    }
+
+    // Rate limiter
+    const limiter = new SlidingWindowRateLimiter(60_000, 2);
+    assert.strictEqual(limiter.consume('uid:u1', 1000).allowed, true);
+    assert.strictEqual(limiter.consume('uid:u1', 2000).allowed, true);
+    const blocked = limiter.consume('uid:u1', 3000);
+    assert.strictEqual(blocked.allowed, false);
+    assert.ok(blocked.retryAfterSec >= 1);
+
+    // Model allowlist
+    assert.strictEqual(isSupportedModelId('meta/llama-3.3-70b-instruct'), true);
+    assert.strictEqual(isSupportedModelId('moonshotai/kimi-k3'), true);
+    assert.strictEqual(isSupportedModelId('evil/unknown-model'), false);
+
+    // Hardened SVG sanitizer
+    const hostileSvg = `<svg><script>alert(1)</script><foreignObject><div>xss</div></foreignObject><a xlink:href="javascript:alert(2)"><circle cx="10" cy="10" r="5" onload='evil()' onclick=bad() /></a></svg>`;
+    const cleanedSvg = sanitizeSvgMarkup(hostileSvg);
+    assert.strictEqual(cleanedSvg.includes('<script'), false);
+    assert.strictEqual(cleanedSvg.includes('foreignObject'), false);
+    assert.strictEqual(cleanedSvg.includes('javascript:'), false);
+    assert.strictEqual(cleanedSvg.includes('onload'), false);
+    assert.strictEqual(cleanedSvg.includes('onclick'), false);
+    assert.ok(cleanedSvg.includes('<circle'));
   });
 });
+
+describe('Interactive Widgets Pro — Architecture, 13 Widget Types, Persistence & Safety', () => {
+  it('validates and normalizes all 13 widget schemas and legacy aliases without fabricating empty data', async () => {
+    const { validateAndNormalizeWidget } = await import('../src/lib/widgets/validator.ts');
+
+    const validPayloads = [
+      { type: 'checklist', title: 'Tasks', items: ['One', { text: 'Two', done: true, priority: 'high' }] },
+      { type: 'diagram', title: 'Flow', steps: [{ id: 'a', label: 'Client', detail: 'Browser', connectsTo: ['b'] }] },
+      { type: 'progressive', title: 'Guide', steps: [{ title: 'Step 1', summary: 'Intro', detail: 'Details' }] },
+      { type: 'table', title: 'Matrix', columns: ['Name', 'Score'], rows: [['Alpha', '98']] },
+      { type: 'svg', title: 'Logo', content: '<svg viewBox="0 0 100 100"><rect x="10" y="10" width="80" height="80" fill="#f59e0b" /></svg>' },
+      { type: 'chart', chartType: 'line', title: 'Trend', data: [{ label: 'Jan', value: 12 }, { label: 'Feb', value: 24 }] },
+      { type: 'calculator', title: 'Margin', inputs: [{ id: 'rev', label: 'Rev', value: 100, min: 0, max: 1000, step: 1 }], formula: 'rev * 0.25' },
+      { type: 'form', title: 'Config', fields: [{ id: 'env', label: 'Environment', type: 'select', required: true, options: ['Prod', 'Dev'] }] },
+      { type: 'question', question: 'Pick one', options: ['Option A', 'Option B'] },
+      { type: 'quiz', title: 'Quiz', questions: [{ id: 'q1', question: '2+2?', options: [{ id: 'a', label: '4', isCorrect: true }, { id: 'b', label: '5', isCorrect: false }] }] },
+      { type: 'flashcard', title: 'Cards', cards: [{ id: 'f1', front: 'Term', back: 'Definition' }] },
+      { type: 'kanban', title: 'Board', columns: ['To Do', 'Done'], cards: [{ id: 'k1', title: 'Ship', columnId: 'to_do', priority: 'high' }] },
+      { type: 'data_explorer', title: 'Metrics', columns: ['Route', 'Latency'], rows: [['/chat', 120]] },
+    ];
+
+    for (const payload of validPayloads) {
+      const res = validateAndNormalizeWidget(payload);
+      assert.strictEqual(res.ok, true, `Expected ${payload.type} payload to validate`);
+    }
+
+    // Legacy aliases resolve to canonical widget types
+    assert.strictEqual(validateAndNormalizeWidget({ type: 'tasks', items: ['A'] }).ok, true);
+    assert.strictEqual(validateAndNormalizeWidget({ type: 'table_diagram', columns: ['A'], rows: [['1']] }).ok, true);
+    assert.strictEqual(validateAndNormalizeWidget({ type: 'how_it_works', steps: [{ title: 'S', summary: 'Sum', detail: 'Det' }] }).ok, true);
+    assert.strictEqual(validateAndNormalizeWidget({ type: 'flashcards', cards: [{ front: 'Q', back: 'A' }] }).ok, true);
+    assert.strictEqual(validateAndNormalizeWidget({ type: 'explorer', columns: ['X'], rows: [['1']] }).ok, true);
+
+    // Honest empty states: empty arrays remain empty rather than fabricating mock data
+    const emptyChart = validateAndNormalizeWidget({ type: 'chart', title: 'Empty', data: [] });
+    assert.strictEqual(emptyChart.ok, true);
+    if (emptyChart.ok && emptyChart.widget.type === 'chart') {
+      assert.strictEqual(emptyChart.widget.data.length, 0);
+    }
+
+    // Invalid payloads fail cleanly with readable fallback metadata
+    const invalidType = validateAndNormalizeWidget({ type: 'nonexistent', title: 'Readable fallback title' });
+    assert.strictEqual(invalidType.ok, false);
+    if (!invalidType.ok) {
+      assert.ok(invalidType.readableFallback?.includes('Readable fallback title'));
+    }
+
+    const unsafeCalc = validateAndNormalizeWidget({
+      type: 'calculator',
+      inputs: [{ id: 'x', label: 'X', value: 5, min: 0, max: 10, step: 1 }],
+      formula: 'window.location = "evil"',
+    });
+    assert.strictEqual(unsafeCalc.ok, false);
+  });
+
+  it('validates calculator formula syntax, checklist operations, table sorting/CSV export, quiz scoring, and data stats', async () => {
+    const { validateSafeFormula, evaluateSafeFormula } = await import('../src/lib/safeFormula.ts');
+    const {
+      computeChecklistStats,
+      filterChecklistItems,
+      reorderArrayItem,
+      queryTableData,
+      buildCsvContent,
+      computeQuizScore,
+      computeNumericColumnStats,
+    } = await import('../src/lib/widgets/helpers.ts');
+
+    // Formula validator rejects unknown variables and unsafe calls
+    assert.strictEqual(validateSafeFormula('price * qty', ['price', 'qty']).valid, true);
+    assert.strictEqual(validateSafeFormula('alert(1)', ['price']).valid, false);
+    assert.strictEqual(validateSafeFormula('unknownVar + 2', ['price']).valid, false);
+    assert.strictEqual(evaluateSafeFormula('round((a + b) * 1.1)', { a: 40, b: 60 }), 110);
+
+    // Checklist stats, filters, reorder
+    const list = [
+      { id: '1', text: 'Alpha', done: true, priority: 'high' as const, category: 'API' },
+      { id: '2', text: 'Beta', done: false, priority: 'low' as const, category: 'UI' },
+      { id: '3', text: 'Gamma', done: false, priority: 'high' as const, category: 'API' },
+    ];
+    assert.deepStrictEqual(computeChecklistStats(list), { total: 3, completed: 1, pending: 2, percent: 33 });
+    assert.strictEqual(filterChecklistItems(list, { status: 'pending', priority: 'high' }).length, 1);
+    assert.strictEqual(reorderArrayItem(list, 0, 1)[1].id, '1');
+
+    // Table query + CSV injection neutralization
+    const rows = [
+      ['Service B', '250', 'Core'],
+      ['Service A', '45', 'Edge'],
+      ['=SUM(A1:A2)', '120', 'Core'],
+    ];
+    const q = queryTableData(rows, { sortColumnIndex: 1, sortDirection: 'asc', page: 1, pageSize: 2 });
+    assert.strictEqual(q.totalPages, 2);
+    assert.strictEqual(q.pagedRows[0][0], 'Service A');
+    const csv = buildCsvContent(['Name', 'Latency'], rows);
+    assert.ok(csv.includes(`"'=SUM(A1:A2)"`), 'CSV export must neutralize formula-prefixed cells');
+
+    // Quiz scoring (single + multi-select)
+    const quizScore = computeQuizScore(
+      [
+        {
+          id: 'q1',
+          question: 'Pick A',
+          isMultiSelect: false,
+          options: [
+            { id: 'a', label: 'A', isCorrect: true },
+            { id: 'b', label: 'B', isCorrect: false },
+          ],
+        },
+        {
+          id: 'q2',
+          question: 'Pick X & Y',
+          isMultiSelect: true,
+          options: [
+            { id: 'x', label: 'X', isCorrect: true },
+            { id: 'y', label: 'Y', isCorrect: true },
+            { id: 'z', label: 'Z', isCorrect: false },
+          ],
+        },
+      ],
+      { q1: ['a'], q2: ['x', 'y'] }
+    );
+    assert.strictEqual(quizScore.correctCount, 2);
+    assert.strictEqual(quizScore.percent, 100);
+
+    // Numeric column stats
+    const stats = computeNumericColumnStats([['A', 10], ['B', 30], ['C', 20]], 1);
+    assert.deepStrictEqual(stats, { count: 3, min: 10, max: 30, sum: 60, avg: 20 });
+  });
+
+  it('scopes persisted widget state cleanly, excludes sensitive fields, validates actions, and enforces allowlist SVG sanitization', async () => {
+    const {
+      buildWidgetStorageKey,
+      loadWidgetState,
+      saveWidgetState,
+      clearWidgetState,
+      isSensitiveFieldKey,
+    } = await import('../src/lib/widgets/persistence.ts');
+    const { validateWidgetActionEvent, formatWidgetActionMessage } = await import('../src/lib/widgets/helpers.ts');
+    const { sanitizeSvgSafe } = await import('../src/lib/svgSanitizer.ts');
+    const { compileSkillsSystemPrompt } = await import('../src/skills/index.ts');
+
+    // Scoped persistence with mocked StorageLike + unavailable storage resilience
+    const backing = new Map<string, string>();
+    const memStorage = {
+      getItem: (k: string) => backing.get(k) ?? null,
+      setItem: (k: string, v: string) => { backing.set(k, v); },
+      removeItem: (k: string) => { backing.delete(k); },
+    };
+    const key1 = buildWidgetStorageKey({ userId: 'u1', conversationId: 'c1', widgetId: 'w1' });
+    const key2 = buildWidgetStorageKey({ userId: 'u2', conversationId: 'c1', widgetId: 'w1' });
+    assert.notStrictEqual(key1, key2);
+    assert.strictEqual(saveWidgetState(key1, { done: true }, memStorage), true);
+    assert.deepStrictEqual(loadWidgetState<{ done: boolean }>(key1, memStorage), { done: true });
+    assert.strictEqual(loadWidgetState(key2, memStorage), null);
+    clearWidgetState(key1, memStorage);
+    assert.strictEqual(loadWidgetState(key1, memStorage), null);
+
+    // Unavailable storage must never throw
+    const throwingStorage = {
+      getItem: () => { throw new Error('Quota'); },
+      setItem: () => { throw new Error('Quota'); },
+      removeItem: () => { throw new Error('Quota'); },
+    };
+    assert.strictEqual(saveWidgetState(key1, { x: 1 }, throwingStorage), false);
+    assert.strictEqual(loadWidgetState(key1, throwingStorage), null);
+
+    // Sensitive field exclusion
+    assert.strictEqual(isSensitiveFieldKey('api_key'), true);
+    assert.strictEqual(isSensitiveFieldKey('User Password'), true);
+    assert.strictEqual(isSensitiveFieldKey('Target Environment'), false);
+
+    // Typed widget-to-assistant action validation
+    const validEvt = {
+      widgetType: 'quiz' as const,
+      widgetId: 'w_1',
+      actionType: 'quiz_result' as const,
+      summary: 'Quiz Completed: 4/4',
+      data: { score: 4 },
+    };
+    assert.strictEqual(validateWidgetActionEvent(validEvt), true);
+    assert.strictEqual(formatWidgetActionMessage(validEvt), 'Quiz Completed: 4/4');
+    assert.strictEqual(
+      validateWidgetActionEvent({ widgetType: 'quiz', actionType: 'exec_shell', summary: 'x', data: {} }),
+      false
+    );
+
+    // Allowlist SVG sanitizer drops disallowed tags/attrs and preserves valid vector shapes
+    const hostile = `<svg viewBox="0 0 120 120"><style>body{display:none}</style><script>alert(1)</script><rect x="5" y="5" width="40" height="40" fill="#f59e0b" onclick="steal()" /><a href="https://evil.example"><circle cx="50" cy="50" r="20" /></a></svg>`;
+    const sanitized = sanitizeSvgSafe(hostile);
+    assert.strictEqual(sanitized.ok, true);
+    assert.strictEqual(sanitized.svg.includes('<script'), false);
+    assert.strictEqual(sanitized.svg.includes('<style'), false);
+    assert.strictEqual(sanitized.svg.includes('onclick'), false);
+    assert.strictEqual(sanitized.svg.includes('https://evil.example'), false);
+    assert.ok(sanitized.svg.includes('<rect'));
+    assert.ok(sanitized.blockedElements.includes('script'));
+    assert.ok(sanitized.blockedElements.includes('style'));
+
+    // Prompt compilation teaches all 13 widget types including new Pro additions
+    const prompt = compileSkillsSystemPrompt('mid');
+    for (const typeName of ['quiz', 'flashcard', 'kanban', 'data_explorer', 'form']) {
+      assert.ok(prompt.includes(`type: "${typeName}"`), `System prompt must document widget type ${typeName}`);
+    }
+  });
+});
+
+
 
 

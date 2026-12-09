@@ -69,10 +69,6 @@
           "type": "array",
           "description": "Optional Show Work execution activity events"
         },
-        "coreSkills": {
-          "type": "array",
-          "description": "Optional active Core AI Skills (note, arrange, cleanup) applied to this message"
-        },
         "totalDurationMs": {
           "type": "number",
           "description": "Total end-to-end execution duration in milliseconds"

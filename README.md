@@ -1,10 +1,10 @@
-# Brahmāstra — Minimal AI Chatbot with Live AI Activity (Show Work)
+# Brahmāstra — Reliable AI Assistant with Show Work
 
-Brahmāstra is a fast, minimalist AI chatbot application engineered with React 19, TypeScript, Express, and high-performance inference via the **NVIDIA NIM API**. It features real-time web search grounding, interactive UI components (diagrams, tables, calculators, SVG graphics, checklists), and a live **Show Work** timeline that exposes genuine backend execution steps without exposing private chain-of-thought.
+Brahmāstra is an AI assistant built with React 19, TypeScript, Express, Firebase Authentication & Firestore, and streaming inference via the **NVIDIA NIM API**. It unifies 8 core assistant capabilities, real UTF-8 file inspection, bounded backend tools, real-time web grounding, interactive UI widgets, and a live **Show Work** activity timeline.
 
 ---
 
-## ⚡ Quick Start
+## Quick Start
 
 ### 1. Environment Configuration
 
@@ -30,14 +30,16 @@ NVIDIA_BASE_URL=https://integrate.api.nvidia.com/v1
 PORT=3000
 ```
 
-> **Important**:
-> - The application loads environment variables from `.env` in the workspace root via `dotenv.config()`. Do not use `.env.local` for backend variables.
-> - The primary API credential is **`NVIDIA_API_KEY`**. Never commit keys or expose them in client-side code; all inference calls are strictly proxied through `server.ts`.
+> **Authentication & Config**:
+> - Backend routes (`/api/chat`, `/api/models/health`, `/api/models/test`) verify Firebase ID tokens using `firebase-admin` initialized with `projectId` from `firebase-applet-config.json` (or `FIREBASE_PROJECT_ID`). No committed service account secrets are required.
+> - All inference calls are strictly proxied through `server.ts`; `NVIDIA_API_KEY` is never exposed to client code.
 
-### 2. Install Dependencies & Build
+### 2. Install Dependencies, Test & Build
 
 ```bash
 npm install
+npm run lint
+npm test
 npm run build
 ```
 
@@ -51,67 +53,48 @@ The application runs on `http://localhost:3000`.
 
 ---
 
-## 🔍 Show Work — Live AI Activity
+## Assistant Capabilities & Tools
 
-Brahmāstra provides a live **Show Work** activity timeline above assistant responses:
+All requests flow through one unified assistant pipeline (`POST /api/chat`) using the active conversation context, selected model, and SSE stream:
 
-- **Live Activity Streaming**: Actions are streamed via Server-Sent Events (`event: activity`) in real time as the backend processes the request.
-- **Genuine Execution Tracking**:
-  - Request acceptance and context validation
-  - Uploaded file and project inspection (`Reading <filename>`)
-  - Model selection with reasoning effort configuration
-  - Grounding web search dispatches and verified source counts
-  - Interactive UI component construction (charts, calculators, SVG diagrams, checklists)
-  - Accurate elapsed times, duration metrics, and completion statuses (`pending`, `running`, `completed`, `failed`)
-- **Safe & Sanitized**: Raw private reasoning traces, internal chain-of-thought, system prompts, and secret tokens are never exposed. Long technical source logs are collapsed by default in an expandable sub-box.
-- **Global & Per-Response Control**: A global "Show Work" toggle in the top bar allows users to enable or disable the activity timeline application-wide, and individual message timelines can be expanded or collapsed at will.
-
----
-
-## 🛡️ Model Availability & Diagnostics
-
-Brahmāstra includes an audited, robust model diagnostics subsystem:
-
-- **Accurate Error Classification**:
-  - `HTTP 200`: Online with verified latency.
-  - `HTTP 400`: Invalid request parameters or unsupported model.
-  - `HTTP 401`: Reports invalid or missing `NVIDIA_API_KEY` without marking healthy models offline.
-  - `HTTP 403`: Access restricted for the specific API key / tier.
-  - `HTTP 404`: Model not found in NVIDIA NIM catalog.
-  - `HTTP 410`: Model retired by NVIDIA (End of Life).
-  - `HTTP 429`: Rate limited (temporary quota). Distinct from offline; respects `Retry-After`.
-  - `HTTP 5xx`: Temporary NVIDIA server/cluster load.
-  - `Timeout`: Distinct per-probe timeout (>8s).
-- **Rate-Limit Resilient**: Controlled concurrency (max 3 probes simultaneously) and 50ms pacing between dispatches prevent gateway flood.
-- **Lightweight Startup**: Startup only performs a quick single-model check on the primary default model instead of blocking server startup with a full scan.
-- **Smart Fallback**: The UI never automatically switches models on temporary rate limits or timeouts. Automatic fallback is only engaged when a model is confirmed unavailable (`retired`, `not_found`, or `offline`).
+- **8 Unified Capabilities (`src/assistant/capabilities.ts`)**: General assistance, Coding & debugging, Web research, Writing & editing, Explanation & learning, Notes & information organization, Calculations & interactive tools, and Uploaded file analysis.
+- **Typed Backend Tool Registry (`src/server/tools.ts`)**:
+  - `web_search`: DuckDuckGo HTML + Wikipedia OpenSearch grounding (`src/server/search.ts`) with HTML entity decoding, URL deduplication, provider diagnostics, and strict inline citation rules.
+  - `safe_calculator`: Deterministic arithmetic evaluation powered by `evaluateSafeFormula` (`src/lib/safeFormula.ts`) without `eval()`.
+  - `inspect_uploaded_files`: Real client + server UTF-8 validation and structural profiling (`src/lib/fileUpload.ts`) for `.txt`, `.md`, `.json`, `.csv`, `.html`, `.css`, `.js`, `.jsx`, `.ts`, `.tsx`, and `.py` files (up to 200 KB per file, 5 files per message).
+- **Smart Context Window (`src/assistant/context.ts`)**: Preserves the initial conversation anchor, a compact digest of compressed middle turns, and uploaded file context across follow-up messages.
+- **Interactive Widgets Pro (`src/components/widgets/*`, `src/lib/widgets/*`, `src/skills/*`)**: Modular typed widget architecture with runtime validation, central `WIDGET_REGISTRY`, scoped persistence (`userId`/`conversationId`/`widgetId`), typed `WidgetActionEvent` callbacks, **Widget Studio** (`WidgetCreatorModal.tsx`), and allowlist XML/SVG sanitization (`src/lib/svgSanitizer.ts`). Supports 13 interactive mini-apps:
+  - **9 Upgraded Pro Widgets**: Checklist Pro, Interactive Diagram, Progressive Guide, Table Pro, SVG Viewer Pro, Chart Pro (`bar`, `line`, `area`, `pie`, `donut`, `comparison`), Calculator Pro (multi-output formulas + presets), Dynamic Form Pro, and Question & Choice.
+  - **4 New Widgets**: Quiz Engine (`quiz`), Flashcard Deck (`flashcard`), Kanban Board (`kanban`), and Data Explorer (`data_explorer`).
 
 ---
 
-## 🧠 Brahmāstra Core AI Skills & Interactive Widgets
+## Show Work — Live AI Activity
 
-Brahmāstra includes three Core AI Skills (`src/skills/core_skills.ts`) exposed via `GET /api/skills` and selectable per prompt or response:
+Brahmāstra streams genuine backend execution steps (`event: activity`) over SSE:
 
-- **NOTE**: Captures and preserves every meaningful fact, name, date, number, decision, and constraint without loss.
-- **ARRANGE**: Organizes scattered information into logical headings, sequences, and priorities without changing meaning.
-- **CLEANUP**: Removes duplicates, filler, and clutter while flagging uncertain items.
-- **Combinations**: Supports `NOTE + ARRANGE`, `NOTE + CLEANUP`, `ARRANGE + CLEANUP`, and `NOTE + ARRANGE + CLEANUP`.
+- Request understanding & context preparation
+- Assistant capability routing (`capability_route`)
+- Uploaded file validation & inspection (`file_inspect`)
+- Bounded tool execution (`tool_call` for Safe Calculator, `search` for Web Grounding)
+- Model selection & response streaming (`model_select`, `generation`)
+- Honest `failed` / interruption reporting without exposing raw private chain-of-thought or secret tokens
 
 ---
 
-## 🧪 Testing
-
-Run the automated smoke test suite:
+## Testing
 
 ```bash
 npm test
 ```
 
-Tests validate:
-- Web search auto-detection and query extraction
-- Model registry canonical IDs and alias resolution
-- Error classification for HTTP 200, 401, 403, 404, 410, 429, and 5xx responses
-- Timeout and connection error handling
-- Diagnostic concurrency and non-overlapping execution
-- Core AI Skills & interactive widget schema/formula safety
-- Zero exposure of private API credentials
+Tests verify:
+- Capability routing across all 8 modes without unintended web search on coding/explanation prompts
+- Upgraded web search entity decoding, exclusion rules, and structure
+- Real file validation/rejection (supported extensions, PDF/binary/oversize rejection)
+- Tool registry execution (`safe_calculator`, `inspect_uploaded_files`)
+- Smart context compression and multi-turn attachment retention
+- Firebase ID token middleware (`401`/`503`/authorized pass), rate limiting, model catalog allowlist, and allowlist SVG sanitization
+- Interactive Widgets Pro schemas across all 13 widget types, scoped persistence, CSV export escaping, calculator formula validation, quiz scoring, and action event contracts
+- Model diagnostics error classification (`200`, `401`, `403`, `404`, `410`, `429`, `5xx`, timeouts) and mobile ergonomics
+
