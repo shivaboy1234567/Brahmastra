@@ -1,0 +1,127 @@
+export type Role = 'user' | 'assistant' | 'system';
+
+export type EffortLevel = 'low' | 'mid' | 'high' | 'max';
+
+export const EFFORT_OPTIONS: { level: EffortLevel; label: string; desc: string }[] = [
+  { level: 'low', label: 'Low', desc: 'Fast & concise responses' },
+  { level: 'mid', label: 'Balanced', desc: 'Balanced speed and reasoning depth' },
+  { level: 'high', label: 'High', desc: 'Thorough step-by-step reasoning' },
+  { level: 'max', label: 'Max', desc: 'Deep analytical and code synthesis' },
+];
+
+export type CoreSkillId = 'note' | 'arrange' | 'cleanup';
+
+export interface SearchSource {
+  title: string;
+  url: string;
+  snippet: string;
+}
+
+export type ActivityStatus = 'pending' | 'running' | 'completed' | 'failed';
+
+export type ActivityType =
+  | 'init'
+  | 'model_select'
+  | 'skill_activate'
+  | 'search'
+  | 'file_inspect'
+  | 'tool_call'
+  | 'code_verify'
+  | 'widget_prep'
+  | 'generation';
+
+export interface ActivityEvent {
+  id: string;
+  type: ActivityType;
+  title: string;
+  detail?: string;
+  status: ActivityStatus;
+  startTime: number;
+  completedTime?: number;
+  durationMs?: number;
+  resultSummary?: string;
+  error?: string;
+  logs?: string[];
+}
+
+export interface ChatMessage {
+  id: string;
+  role: Role;
+  content: string;
+  createdAt: string;
+  sources?: SearchSource[];
+  activities?: ActivityEvent[];
+  coreSkills?: CoreSkillId[];
+  thinkingDurationMs?: number;
+  totalDurationMs?: number;
+  error?: boolean;
+}
+
+export interface Conversation {
+  id: string;
+  userId: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  effort: EffortLevel;
+  messages: ChatMessage[];
+  pinned?: boolean;
+}
+
+export interface ModelOption {
+  id: string;
+  name: string;
+  category?: 'chat' | 'specialized';
+}
+
+export type ModelHealthStatus =
+  | 'online'
+  | 'offline'
+  | 'checking'
+  | 'rate_limited'
+  | 'server_error'
+  | 'unauthorized'
+  | 'forbidden'
+  | 'not_found'
+  | 'retired'
+  | 'timeout';
+
+export interface ModelStatus {
+  id: string;
+  name: string;
+  category?: 'chat' | 'specialized';
+  status: ModelHealthStatus;
+  latencyMs?: number;
+  error?: string;
+  lastChecked?: number;
+  statusCode?: number;
+  isRateLimited?: boolean;
+  retryAfterSec?: number;
+}
+
+export interface DiagnosticsProgress {
+  completed: number;
+  total: number;
+  currentModel?: string;
+  isTesting: boolean;
+  lastUpdated?: number;
+}
+
+export interface ModelsHealthResponse {
+  ok: boolean;
+  isTesting?: boolean;
+  onlineCount: number;
+  totalCount: number;
+  models: ModelStatus[];
+  progress?: DiagnosticsProgress;
+  lastUpdated?: number;
+}
+
+export interface ServerHealth {
+  ok: boolean;
+  hasApiKey: boolean;
+  model: string;
+  provider: string;
+  availableModels?: ModelOption[];
+}
+

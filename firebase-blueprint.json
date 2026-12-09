@@ -1,0 +1,98 @@
+{
+  "entities": {
+    "Conversation": {
+      "title": "Conversation",
+      "description": "A conversation thread owned by a user",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "User UID who owns this conversation"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "Title of the conversation thread"
+        },
+        "effort": {
+          "type": "string",
+          "enum": ["low", "mid", "high", "max"],
+          "description": "Reasoning effort tier selected for this conversation"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp or server time of creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp or server time of last update"
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the conversation is pinned to Library"
+        }
+      },
+      "required": ["userId", "title", "createdAt", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "An individual chat message in a conversation",
+      "type": "object",
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "description": "ID of parent conversation"
+        },
+        "userId": {
+          "type": "string",
+          "description": "User UID who sent or requested this message"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant", "system"],
+          "description": "Message role"
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 50000,
+          "description": "Content of the message"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp of message creation"
+        },
+        "sources": {
+          "type": "array",
+          "description": "Optional web search grounding sources attached to the message"
+        },
+        "activities": {
+          "type": "array",
+          "description": "Optional Show Work execution activity events"
+        },
+        "coreSkills": {
+          "type": "array",
+          "description": "Optional active Core AI Skills (note, arrange, cleanup) applied to this message"
+        },
+        "totalDurationMs": {
+          "type": "number",
+          "description": "Total end-to-end execution duration in milliseconds"
+        },
+        "thinkingDurationMs": {
+          "type": "number",
+          "description": "Reasoning phase duration in milliseconds"
+        }
+      },
+      "required": ["conversationId", "userId", "role", "content", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": "Conversation",
+      "description": "Conversations belonging to a user"
+    },
+    "/users/{userId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": "Message",
+      "description": "Messages belonging to a conversation"
+    }
+  }
+}

@@ -1,0 +1,75 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll(['userId', 'title', 'createdAt', 'updatedAt']) &&
+             data.userId is string && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() <= 150 &&
+             data.createdAt is string && data.createdAt.size() <= 64 &&
+             data.updatedAt is string && data.updatedAt.size() <= 64 &&
+             (!('effort' in data) || (data.effort in ['low', 'mid', 'high', 'max']));
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['conversationId', 'userId', 'role', 'content', 'createdAt']) &&
+             data.conversationId is string && data.conversationId.size() <= 128 &&
+             data.userId is string && data.userId.size() <= 128 &&
+             (data.role in ['user', 'assistant', 'system']) &&
+             data.content is string && data.content.size() <= 50000 &&
+             data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+
+      match /conversations/{conversationId} {
+        allow get, delete: if isOwner(userId) && isValidId(conversationId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(conversationId) &&
+                         incoming().userId == userId &&
+                         isValidConversation(incoming());
+        allow update: if isOwner(userId) && isValidId(conversationId) &&
+                         incoming().userId == existing().userId &&
+                         isValidConversation(incoming());
+
+        match /messages/{messageId} {
+          allow get, delete: if isOwner(userId) && isValidId(messageId);
+          allow list: if isOwner(userId);
+          allow create: if isOwner(userId) && isValidId(messageId) &&
+                           incoming().userId == userId &&
+                           incoming().conversationId == conversationId &&
+                           isValidMessage(incoming());
+          allow update: if isOwner(userId) && isValidId(messageId) &&
+                           incoming().userId == existing().userId &&
+                           isValidMessage(incoming());
+        }
+      }
+    }
+  }
+}
