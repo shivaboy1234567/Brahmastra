@@ -40,6 +40,12 @@ import {
   formatWidgetActionMessage,
   validateWidgetActionEvent,
 } from '../lib/widgets/helpers.ts';
+import {
+  CHAT_CONNECTION_TIMEOUT_MS,
+  CHAT_STREAM_IDLE_TIMEOUT_MS,
+} from '../lib/streamConfig.ts';
+
+const USER_CANCELLED_REASON = 'USER_CANCELLED';
 
 interface ChatWorkspaceProps {
   isDark: boolean;
@@ -342,7 +348,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
 
   const handleNewChat = () => {
     if (isGenerating) {
-      abortControllerRef.current?.abort();
+      abortControllerRef.current?.abort(USER_CANCELLED_REASON);
       setIsGenerating(false);
     }
     setActiveConversationId(null);
@@ -353,7 +359,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
 
   const handleSelectConversation = (id: string) => {
     if (isGenerating) {
-      abortControllerRef.current?.abort();
+      abortControllerRef.current?.abort(USER_CANCELLED_REASON);
       setIsGenerating(false);
     }
     setActiveConversationId(id);
@@ -461,16 +467,22 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
         ...(m.attachments && m.attachments.length > 0 ? { attachments: m.attachments } : {}),
       }));
 
-    let firstTokenTimeout: NodeJS.Timeout | null = setTimeout(() => {
-      controller.abort(new Error('Connection timed out waiting for NVIDIA model response (>45s).'));
-    }, 45000);
+    const connectTimeoutSec = Math.round(CHAT_CONNECTION_TIMEOUT_MS / 1000);
+    let firstTokenTimeout: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+      controller.abort(
+        new Error(`Connection timed out waiting for NVIDIA model response (>${connectTimeoutSec}s).`)
+      );
+    }, CHAT_CONNECTION_TIMEOUT_MS);
 
-    let streamWatchdog: NodeJS.Timeout | null = null;
+    const idleTimeoutSec = Math.round(CHAT_STREAM_IDLE_TIMEOUT_MS / 1000);
+    let streamWatchdog: ReturnType<typeof setTimeout> | null = null;
     const resetStreamWatchdog = () => {
       if (streamWatchdog) clearTimeout(streamWatchdog);
       streamWatchdog = setTimeout(() => {
-        controller.abort(new Error('Streaming token timeout (no tokens received for >45s).'));
-      }, 45000);
+        controller.abort(
+          new Error(`Streaming token timeout (no tokens received for >${idleTimeoutSec}s).`)
+        );
+      }, CHAT_STREAM_IDLE_TIMEOUT_MS);
     };
 
     let accumulatedContent = '';
@@ -514,26 +526,32 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
 
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
+        if (value) {
+          resetStreamWatchdog();
+          streamBuffer += decoder.decode(value, { stream: !done });
+        } else if (done) {
+          streamBuffer += decoder.decode();
+        }
 
-        resetStreamWatchdog();
-
-        streamBuffer += decoder.decode(value, { stream: true });
-        const events = streamBuffer.split('\n\n');
-        streamBuffer = events.pop() || '';
+        const events = streamBuffer.split(/\r?\n\r?\n/);
+        streamBuffer = done ? '' : (events.pop() || '');
 
         for (const evt of events) {
-          const lines = evt.split('\n');
+          if (!evt.trim()) continue;
+          const lines = evt.split(/\r?\n/);
           let eventType = 'message';
           let dataStr = '';
 
           for (const line of lines) {
+            if (line.startsWith(':')) continue;
             if (line.startsWith('event:')) {
               eventType = line.slice(6).trim();
             } else if (line.startsWith('data:')) {
-              dataStr = line.slice(5).trim();
+              dataStr += (dataStr ? '\n' : '') + line.slice(5).trim();
             }
           }
+
+          if (!dataStr) continue;
 
           if (eventType === 'activity') {
             try {
@@ -646,6 +664,8 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
             }
           }
         }
+
+        if (done) break;
       }
 
       const finalStreamEndTime = Date.now();
@@ -680,8 +700,11 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
         console.warn('Storage persistence warning (UI message preserved):', storageErr);
       }
     } catch (err: unknown) {
+      const reason = controller.signal.reason;
+      const reasonMessage =
+        reason instanceof Error ? reason.message : typeof reason === 'string' ? reason : undefined;
       const errorMessage =
-        controller.signal.reason?.message ||
+        (reasonMessage && reasonMessage !== USER_CANCELLED_REASON ? reasonMessage : undefined) ||
         (err instanceof Error ? err.message : String(err));
 
       const failElapsedMs = Math.max(1, Date.now() - streamStartTime);
@@ -698,7 +721,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
           : a
       );
 
-      if (controller.signal.aborted && !controller.signal.reason) {
+      if (controller.signal.aborted && reason === USER_CANCELLED_REASON) {
         setConversations(prev =>
           prev.map(c => {
             if (c.id !== targetConv.id) return c;
@@ -793,7 +816,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
 
   const handleStopGeneration = () => {
     if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
+      abortControllerRef.current.abort(USER_CANCELLED_REASON);
       setIsGenerating(false);
       setSearchStatus(null);
     }

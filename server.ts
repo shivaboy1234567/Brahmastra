@@ -43,6 +43,14 @@ import {
   resolveAiToolResponse,
 } from './src/lib/builder/aiPrompt.ts';
 import { validateAndNormalizeToolDocument } from './src/lib/builder/validator.ts';
+import {
+  CHAT_CONNECTION_TIMEOUT_MS,
+  CHAT_STREAM_IDLE_TIMEOUT_MS,
+  SSE_KEEPALIVE_INTERVAL_MS,
+  createReasoningStreamState,
+  processUpstreamDelta,
+  finalizeReasoningStream,
+} from './src/lib/streamConfig.ts';
 
 dotenv.config();
 
@@ -273,7 +281,18 @@ app.post(
     res.flushHeaders?.();
 
     const abortController = new AbortController();
+    let keepaliveTimer: NodeJS.Timeout | null = setInterval(() => {
+      if (!res.writableEnded && !abortController.signal.aborted) {
+        res.write(': keepalive\n\n');
+        if (typeof (res as any).flush === 'function') (res as any).flush();
+      }
+    }, SSE_KEEPALIVE_INTERVAL_MS);
+
     res.on('close', () => {
+      if (keepaliveTimer) {
+        clearInterval(keepaliveTimer);
+        keepaliveTimer = null;
+      }
       if (!res.writableEnded) {
         abortController.abort();
       }
@@ -571,9 +590,14 @@ Instructions for Web Results:
       });
 
       const connectionController = new AbortController();
+      const connectionTimeoutSec = Math.round(CHAT_CONNECTION_TIMEOUT_MS / 1000);
+      let connectionTimedOut = false;
       const connectionTimer = setTimeout(() => {
-        connectionController.abort(new Error('NVIDIA NIM initial connection timed out (>45s).'));
-      }, 45000);
+        connectionTimedOut = true;
+        connectionController.abort(
+          new Error(`NVIDIA NIM initial connection timed out (>${connectionTimeoutSec}s).`)
+        );
+      }, CHAT_CONNECTION_TIMEOUT_MS);
 
       const onClientClose = () => {
         markRunningActivitiesInterrupted('Generation stopped by user');
@@ -603,12 +627,16 @@ Instructions for Web Results:
       } catch (fetchErr: any) {
         clearTimeout(connectionTimer);
         abortController.signal.removeEventListener('abort', onClientClose);
-        const isAbort = connectionController.signal.aborted || abortController.signal.aborted;
-        const errMsg = isAbort ? 'Request cancelled' : (fetchErr.message || 'Connection failed');
+        const isClientAbort = abortController.signal.aborted;
+        const errMsg = connectionTimedOut
+          ? `NVIDIA NIM took longer than ${connectionTimeoutSec}s to respond.`
+          : isClientAbort
+          ? 'Request cancelled'
+          : (fetchErr.message || 'Connection failed');
         emitActivity({
           id: genId,
           type: 'generation',
-          title: 'Connection to NVIDIA NIM failed',
+          title: connectionTimedOut ? 'NVIDIA NIM response timed out' : 'Connection to NVIDIA NIM failed',
           detail: errMsg,
           status: 'failed',
           startTime: genStart,
@@ -616,7 +644,7 @@ Instructions for Web Results:
           durationMs: Math.max(1, Date.now() - genStart),
           error: errMsg,
         });
-        throw fetchErr;
+        throw connectionTimedOut ? new Error(errMsg) : fetchErr;
       } finally {
         clearTimeout(connectionTimer);
         abortController.signal.removeEventListener('abort', onClientClose);
@@ -694,17 +722,74 @@ Instructions for Web Results:
       const reader = nvidiaResponse.body.getReader();
       const decoder = new TextDecoder('utf-8');
       let buffer = '';
-      let hasEmittedContent = false;
-      let accumulatedContent = '';
-      let accumulatedReasoning = '';
+      const streamState = createReasoningStreamState();
       let hasEmittedWidgetActivity = false;
 
+      const streamTimeoutSec = Math.round(CHAT_STREAM_IDLE_TIMEOUT_MS / 1000);
+      let streamTimedOut = false;
       let watchdogTimer: NodeJS.Timeout | null = null;
       const resetWatchdog = () => {
         if (watchdogTimer) clearTimeout(watchdogTimer);
         watchdogTimer = setTimeout(() => {
-          reader.cancel('Streaming idle timeout (no tokens received for >45s)').catch(() => {});
-        }, 45000);
+          streamTimedOut = true;
+          reader
+            .cancel(`Streaming idle timeout (no tokens received for >${streamTimeoutSec}s)`)
+            .catch(() => {});
+        }, CHAT_STREAM_IDLE_TIMEOUT_MS);
+      };
+
+      const emitChunkText = (chunkText: string) => {
+        if (!chunkText || res.writableEnded) return;
+        if (
+          !hasEmittedWidgetActivity &&
+          (streamState.accumulatedContent.includes('```widget') ||
+            streamState.accumulatedContent.includes('```svg'))
+        ) {
+          hasEmittedWidgetActivity = true;
+          const widgetStart = Date.now();
+          emitActivity({
+            id: `act_widget_${widgetStart}`,
+            type: 'widget_prep',
+            title: 'Preparing interactive component',
+            detail: 'Detected interactive widget/SVG output block',
+            status: 'completed',
+            startTime: widgetStart,
+            completedTime: widgetStart + 1,
+            durationMs: 1,
+            resultSummary: 'Interactive component streamed',
+          });
+        }
+        res.write(`event: chunk\ndata: ${JSON.stringify({ content: chunkText })}\n\n`);
+        if (typeof (res as any).flush === 'function') (res as any).flush();
+      };
+
+      const processSseLine = (rawLine: string) => {
+        const trimmed = rawLine.trim();
+        if (!trimmed || trimmed.startsWith(':')) return;
+
+        if (trimmed.startsWith('data:')) {
+          const rawData = trimmed.slice(5).trim();
+          if (rawData === '[DONE]') return;
+
+          try {
+            const parsed = JSON.parse(rawData);
+            const choice = parsed.choices?.[0];
+            const delta = choice?.delta;
+            const emittedChunks = processUpstreamDelta(
+              {
+                content: delta?.content,
+                reasoning: delta?.reasoning_content || delta?.reasoning,
+                text: choice?.text,
+              },
+              streamState
+            );
+            for (const chunkText of emittedChunks) {
+              emitChunkText(chunkText);
+            }
+          } catch {
+            // Partial JSON chunk in SSE, skip
+          }
+        }
       };
 
       resetWatchdog();
@@ -718,72 +803,52 @@ Instructions for Web Results:
           }
 
           const { done, value } = await reader.read();
-          if (done) break;
+          if (done) {
+            const tail = decoder.decode();
+            if (tail) buffer += tail;
+            if (buffer.trim()) {
+              for (const remainingLine of buffer.split(/\r?\n/)) {
+                processSseLine(remainingLine);
+              }
+              buffer = '';
+            }
+            break;
+          }
 
           resetWatchdog();
 
           buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
+          const lines = buffer.split(/\r?\n/);
           buffer = lines.pop() || '';
 
           for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed || trimmed.startsWith(':')) continue;
-
-            if (trimmed.startsWith('data:')) {
-              const rawData = trimmed.slice(5).trim();
-              if (rawData === '[DONE]') {
-                continue;
-              }
-
-              try {
-                const parsed = JSON.parse(rawData);
-                const choice = parsed.choices?.[0];
-                const delta = choice?.delta;
-
-                if (delta?.content) {
-                  hasEmittedContent = true;
-                  accumulatedContent += delta.content;
-
-                  if (!hasEmittedWidgetActivity && (accumulatedContent.includes('```widget') || accumulatedContent.includes('```svg'))) {
-                    hasEmittedWidgetActivity = true;
-                    const widgetStart = Date.now();
-                    emitActivity({
-                      id: `act_widget_${widgetStart}`,
-                      type: 'widget_prep',
-                      title: 'Preparing interactive component',
-                      detail: 'Detected interactive widget/SVG output block',
-                      status: 'completed',
-                      startTime: widgetStart,
-                      completedTime: widgetStart + 1,
-                      durationMs: 1,
-                      resultSummary: 'Interactive component streamed',
-                    });
-                  }
-
-                  res.write(`event: chunk\ndata: ${JSON.stringify({ content: delta.content })}\n\n`);
-                  if (typeof (res as any).flush === 'function') (res as any).flush();
-                } else if (delta?.reasoning_content || delta?.reasoning) {
-                  accumulatedReasoning += (delta.reasoning_content || delta.reasoning || '');
-                } else if (choice?.text) {
-                  hasEmittedContent = true;
-                  accumulatedContent += choice.text;
-                  res.write(`event: chunk\ndata: ${JSON.stringify({ content: choice.text })}\n\n`);
-                  if (typeof (res as any).flush === 'function') (res as any).flush();
-                }
-              } catch {
-                // Partial JSON chunk in SSE, skip
-              }
-            }
+            processSseLine(line);
           }
         }
       } finally {
         if (watchdogTimer) clearTimeout(watchdogTimer);
       }
 
-      if (!hasEmittedContent && accumulatedReasoning.trim()) {
-        res.write(`event: chunk\ndata: ${JSON.stringify({ content: accumulatedReasoning })}\n\n`);
-        if (typeof (res as any).flush === 'function') (res as any).flush();
+      if (streamTimedOut) {
+        const timeoutErr = new Error(
+          `Streaming token timeout (no tokens received from model for >${streamTimeoutSec}s).`
+        );
+        emitActivity({
+          id: genId,
+          type: 'generation',
+          title: 'Model response timed out',
+          detail: timeoutErr.message,
+          status: 'failed',
+          startTime: genStart,
+          completedTime: Date.now(),
+          durationMs: Math.max(1, Date.now() - genStart),
+          error: timeoutErr.message,
+        });
+        throw timeoutErr;
+      }
+
+      for (const closingChunk of finalizeReasoningStream(streamState)) {
+        emitChunkText(closingChunk);
       }
 
       const genEnd = Date.now();
@@ -814,8 +879,15 @@ Instructions for Web Results:
       const message = err instanceof Error ? err.message : String(err);
       console.error('Server error handling chat stream:', err);
       markRunningActivitiesInterrupted(message);
-      res.write(`event: error\ndata: ${JSON.stringify({ error: `Connection failed: ${message}` })}\n\n`);
-      res.end();
+      if (!res.writableEnded) {
+        res.write(`event: error\ndata: ${JSON.stringify({ error: message })}\n\n`);
+        res.end();
+      }
+    } finally {
+      if (keepaliveTimer) {
+        clearInterval(keepaliveTimer);
+        keepaliveTimer = null;
+      }
     }
   }
 );

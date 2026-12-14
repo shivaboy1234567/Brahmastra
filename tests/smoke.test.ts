@@ -58,8 +58,8 @@ describe('Search Utility & Web Grounding Tests', () => {
 });
 
 describe('Model Registry Integrity & Catalog Tests', () => {
-  it('validates registry matches curated 12-model MODEL_CATALOG with accurate publishers', () => {
-    assert.strictEqual(TARGET_MODELS.length, 12, 'TARGET_MODELS must contain the 12 curated models');
+  it('validates registry matches curated 9-model live-verified MODEL_CATALOG with accurate publishers', () => {
+    assert.strictEqual(TARGET_MODELS.length, 9, 'TARGET_MODELS must contain the 9 live-verified models');
     assert.strictEqual(MODEL_CATALOG.length, TARGET_MODELS.length);
     assert.strictEqual(DEFAULT_MODEL_ID, 'nvidia/nemotron-3.5-lightning-30b-a3b');
 
@@ -71,26 +71,34 @@ describe('Model Registry Integrity & Catalog Tests', () => {
       assert.ok(ids.includes(chatModelId), `Chat model ${chatModelId} must be in TARGET_MODELS`);
     }
 
-    // Verify accurate non-NVIDIA publisher attribution
+    // Verify accurate publisher attribution across the 9 live-verified models
     const publishers = getModelPublishers();
-    for (const expectedPub of ['NVIDIA', 'MiniMax', 'Z.ai', 'Moonshot AI', 'Mistral AI', 'Poolside', 'Google']) {
+    for (const expectedPub of ['NVIDIA', 'Thinking Machines', 'Z.ai', 'MiniMax', 'Poolside']) {
       assert.ok(publishers.includes(expectedPub), `Expected publisher ${expectedPub} in catalog`);
     }
     const zaiModel = MODEL_CATALOG.find(m => m.modelId === 'z-ai/glm-5.3-flash');
     assert.strictEqual(zaiModel?.publisher, 'Z.ai');
+    assert.ok(zaiModel?.aliases?.includes('z-ai/glm-5-3-flash'));
     const minimaxModel = MODEL_CATALOG.find(m => m.modelId === 'minimaxai/minimax-m3.1-flash');
     assert.strictEqual(minimaxModel?.publisher, 'MiniMax');
-    const kimiModel = MODEL_CATALOG.find(m => m.modelId === 'moonshotai/kimi-k3.1-pro');
-    assert.strictEqual(kimiModel?.publisher, 'Moonshot AI');
+    const inklingModel = MODEL_CATALOG.find(m => m.modelId === 'thinkingmachines/inkling-2-mini');
+    assert.strictEqual(inklingModel?.publisher, 'Thinking Machines');
+    assert.strictEqual(inklingModel?.tier, 'fast');
 
-    // Verify legacy, deprecated, or unverified IDs are absent from catalog
+    // Verify removed, retired, or unavailable IDs are absent from catalog
     const purgedModels = [
       'meta/llama-3.3-70b-instruct',
       'deepseek-ai/deepseek-v4.1-flash',
       'deepseek-ai/deepseek-v4-flash',
-      'moonshotai/kimi-k2.6',
-      'z-ai/glm5.2',
       'minimaxai/minimax-m2.7',
+      'qwen/qwen3-next-80b-a3b-instruct',
+      'openai/gpt-oss-120b',
+      'qwen/qwen3-next-80b-a3b-thinking',
+      'moonshotai/kimi-k3.1-pro',
+      'mistralai/mistral-large-4-1t-a52b',
+      'google/gemma-3-12b-it',
+      'google/gemma-3-4b-it',
+      'z-ai/glm5.2',
       'nvidia/nemotron-3-embed-1b',
       'openai/gpt-oss-20b',
     ];
@@ -99,9 +107,10 @@ describe('Model Registry Integrity & Catalog Tests', () => {
     }
   });
 
-  it('properly resolves canonical catalog model IDs and bounded effort parameters', () => {
+  it('properly resolves canonical catalog model IDs, aliases, and bounded effort parameters', () => {
     assert.strictEqual(resolveModelEndpoint(DEFAULT_MODEL_ID), 'nvidia/nemotron-3.5-lightning-30b-a3b');
-    assert.strictEqual(resolveModelEndpoint('moonshotai/kimi-k3.1-pro'), 'moonshotai/kimi-k3.1-pro');
+    assert.strictEqual(resolveModelEndpoint('thinkingmachines/inkling-2-mini'), 'thinkingmachines/inkling-2-mini');
+    assert.strictEqual(resolveModelEndpoint('z-ai/glm-5-3-flash'), 'z-ai/glm-5.3-flash');
 
     const low = getEffectiveRequestParams(DEFAULT_MODEL_ID, 'low');
     const max = getEffectiveRequestParams(DEFAULT_MODEL_ID, 'max');
@@ -134,10 +143,10 @@ describe('Model Registry Integrity & Catalog Tests', () => {
       assert.strictEqual(ok, true);
       const health = getModelsHealth();
       const nemotron = health.find(h => h.id === 'nvidia/nemotron-3.5-lightning-30b-a3b');
-      const gemma = health.find(h => h.id === 'google/gemma-3-4b-it');
+      const inkling = health.find(h => h.id === 'thinkingmachines/inkling-2-mini');
       assert.strictEqual(nemotron?.catalogVerified, true);
       assert.strictEqual(nemotron?.status, 'unverified');
-      assert.strictEqual(gemma?.catalogVerified, false);
+      assert.strictEqual(inkling?.catalogVerified, false);
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -842,8 +851,11 @@ describe('Milestone L2 — Assistant Capability Router, Tools, Files, Context & 
 
     // Model allowlist
     assert.strictEqual(isSupportedModelId('nvidia/nemotron-3.5-lightning-30b-a3b'), true);
-    assert.strictEqual(isSupportedModelId('moonshotai/kimi-k3.1-pro'), true);
+    assert.strictEqual(isSupportedModelId('thinkingmachines/inkling-2-mini'), true);
     assert.strictEqual(isSupportedModelId('z-ai/glm-5.3-flash'), true);
+    assert.strictEqual(isSupportedModelId('z-ai/glm-5-3-flash'), true);
+    assert.strictEqual(isSupportedModelId('deepseek-ai/deepseek-v4.1-flash'), false);
+    assert.strictEqual(isSupportedModelId('moonshotai/kimi-k3.1-pro'), false);
     assert.strictEqual(isSupportedModelId('meta/llama-3.3-70b-instruct'), false);
     assert.strictEqual(isSupportedModelId('evil/unknown-model'), false);
 
@@ -1545,7 +1557,7 @@ describe('Model Diagnostics & Model Selector 2.0', () => {
     assert.strictEqual(formatLastChecked(now - 5 * 60_000, now), '5m ago');
 
     // Exact catalog metadata in popover (no invented specs)
-    const sample = MODEL_CATALOG[1]; // Nemotron 3.5 Super VL 120B
+    const sample = MODEL_CATALOG.find(m => m.modelId === 'nvidia/nemotron-3.5-super-vl-120b-a12b') || MODEL_CATALOG[0];
     const popover = buildModelPopoverData(
       sample,
       {
@@ -1648,3 +1660,49 @@ describe('Complete Chat Experience Redesign & Effort Slider', () => {
     assert.ok(systemPrompt.includes('PROSE FIRST FOR ORDINARY QUESTIONS'));
   });
 });
+
+describe('Chat Stream Keepalive, Live Reasoning & Timeout Reliability', () => {
+  it('streams reasoning_content live inside <think>...</think> tags and closes cleanly before content or on EOF', async () => {
+    const {
+      CHAT_CONNECTION_TIMEOUT_MS,
+      CHAT_STREAM_IDLE_TIMEOUT_MS,
+      SSE_KEEPALIVE_INTERVAL_MS,
+      createReasoningStreamState,
+      processUpstreamDelta,
+      finalizeReasoningStream,
+    } = await import('../src/lib/streamConfig.ts');
+
+    assert.strictEqual(CHAT_CONNECTION_TIMEOUT_MS, 90_000);
+    assert.strictEqual(CHAT_STREAM_IDLE_TIMEOUT_MS, 90_000);
+    assert.strictEqual(SSE_KEEPALIVE_INTERVAL_MS, 10_000);
+
+    // Scenario A: reasoning deltas stream live, then answer content closes </think> automatically
+    const stateA = createReasoningStreamState();
+    assert.deepStrictEqual(processUpstreamDelta({ reasoning: 'Step 1' }, stateA), ['<think>\n', 'Step 1']);
+    assert.deepStrictEqual(processUpstreamDelta({ reasoning: ' Step 2' }, stateA), [' Step 2']);
+    assert.deepStrictEqual(processUpstreamDelta({ content: 'Final answer' }, stateA), ['\n</think>\n\n', 'Final answer']);
+    assert.deepStrictEqual(finalizeReasoningStream(stateA), []);
+    assert.strictEqual(stateA.hasEmittedContent, true);
+    assert.strictEqual(stateA.accumulatedContent, 'Final answer');
+
+    // Scenario B: reasoning-only stream closes </think> cleanly at EOF
+    const stateB = createReasoningStreamState();
+    assert.deepStrictEqual(processUpstreamDelta({ reasoning: 'Only thinking' }, stateB), ['<think>\n', 'Only thinking']);
+    assert.deepStrictEqual(finalizeReasoningStream(stateB), ['\n</think>']);
+  });
+
+  it('wires SSE keepalive heartbeats, explicit timeout errors, and clean user cancellation in server.ts and ChatWorkspace.tsx', async () => {
+    const fs = await import('node:fs/promises');
+    const serverCode = await fs.readFile('server.ts', 'utf-8');
+    const workspaceCode = await fs.readFile('src/components/ChatWorkspace.tsx', 'utf-8');
+
+    assert.ok(serverCode.includes('SSE_KEEPALIVE_INTERVAL_MS'));
+    assert.ok(serverCode.includes(': keepalive\\n\\n'));
+    assert.ok(serverCode.includes('CHAT_STREAM_IDLE_TIMEOUT_MS'));
+    assert.ok(serverCode.includes('streamTimedOut'));
+    assert.ok(workspaceCode.includes('CHAT_CONNECTION_TIMEOUT_MS'));
+    assert.ok(workspaceCode.includes('CHAT_STREAM_IDLE_TIMEOUT_MS'));
+    assert.ok(workspaceCode.includes('USER_CANCELLED_REASON'));
+  });
+});
+

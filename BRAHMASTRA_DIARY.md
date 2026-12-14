@@ -268,10 +268,10 @@ flowchart TB
 ### 3.5 Model Catalog, Health Diagnostics & Smart Fallback
 - **Files:** `src/lib/models/catalog.ts`, `src/lib/models/presentation.ts`, `src/server/modelTester.ts`, `server.ts` (`/api/health`, `/api/models/health`, `/api/models/test`, `/api/models/probe`), `src/components/Navbar.tsx`, `src/components/ModelSelector.tsx`, `src/components/ModelInfoPopover.tsx`, `src/components/ChatWorkspace.tsx`
 - **Curated Model Catalog (`MODEL_CATALOG` / `TARGET_MODELS`):**
-  - Exactly **12 live-catalog-verified models** with accurate publisher attribution (`NVIDIA`, `MiniMax`, `Z.ai`, `Moonshot AI`, `Mistral AI`, `Poolside`, `Google`):
-    - **Default:** `nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA · Fast · 1M ctx)
-    - **NVIDIA:** `nvidia/nemotron-3.5-super-vl-120b-a12b` (Multimodal · 1M ctx), `nvidia/nemotron-3-ultra-550b-a55b` (1M ctx), `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (Multimodal/Reasoning), `nvidia/nemotron-3.5-bolt-e4b` (Fast/Tools)
-    - **Partner Publishers on NIM:** `minimaxai/minimax-m3.1-flash` (MiniMax), `z-ai/glm-5.3-flash` (Z.ai), `moonshotai/kimi-k3.1-pro` (Moonshot AI), `mistralai/mistral-large-4-1t-a52b` (Mistral AI), `poolside/laguna-xs-2.1` (Poolside), `google/gemma-3-12b-it` (Google), `google/gemma-3-4b-it` (Google)
+  - **9 live-catalog-verified models** with accurate publisher attribution (`NVIDIA`, `Thinking Machines`, `Z.ai`, `MiniMax`, `Poolside`):
+    - **Fast:** `nvidia/nemotron-3.5-lightning-30b-a3b` (Default · 1M ctx), `nvidia/nemotron-3.5-bolt-e4b` (Tools), `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (Multimodal · Reasoning), `thinkingmachines/inkling-2-mini` (Compact)
+    - **Balanced:** `z-ai/glm-5.3-flash` (Z.ai · Multimodal · alias `z-ai/glm-5-3-flash`), `minimaxai/minimax-m3.1-flash` (MiniMax · Multimodal · 1M ctx), `poolside/laguna-xs-2.1` (Poolside · Coding)
+    - **Advanced:** `nvidia/nemotron-3.5-super-vl-120b-a12b` (Multimodal · 1M ctx), `nvidia/nemotron-3-ultra-550b-a55b` (1M ctx)
   - **Model-Aware Parameters (`getEffectiveRequestParams`):** Computes bounded `temperature`, `max_tokens`, and optional `top_p` per model and effort level (`low`, `mid`, `high`, `max`).
 - **Probe Mechanics (`probeSingleModel`, `testAllModels`, `retrySingleModel`):**
   - Cold-start status is strictly `'unverified'` until checked (`syncCatalogAvailabilityFromEndpoint` verifies `/v1/models` presence via `catalogVerified` with a 3500ms timeout, while inference probes use `MODEL_PROBE_TIMEOUT_MS = 15000`).
@@ -671,3 +671,19 @@ Verified directly in `/app/applet`:
      - Widened thread measure to `max-w-[800px]` with unboxed `15.5px`/`1.7` assistant prose, hairline tables, dark `#191A1D` code blocks, and document-like interactive widget containers (`WidgetShell.tsx`).
      - Added conversational widget creation/iteration and prose-first restraint rules in `compileSkillsSystemPrompt()`.
 - **Verification:** Updated `tests/smoke.test.ts` with Complete Chat Experience Redesign & Effort Slider checks and verified `npm run lint`, `npm test`, and `npm run build`.
+
+### 2026-12-14 — Streaming Token Timeout Fix (`server.ts`, `src/lib/streamConfig.ts`, `src/components/ChatWorkspace.tsx`)
+- **Root Cause Fixed:** Slow-starting or heavy reasoning NVIDIA NIM requests could fail with `Chat error: Streaming token timeout (no tokens received for >45s)` because: (1) `server.ts` accumulated `delta.reasoning_content` / `delta.reasoning` silently without writing any SSE bytes until completion, (2) `server.ts` dropped upstream `: keepalive` comments without emitting periodic SSE heartbeats to reset client/proxy idle timers, (3) client & server used 45s timers even while NVIDIA NIM cold-starts/prefill were actively pending, and (4) explicit `controller.abort()` calls without a reason string caused Chromium `signal.reason` checks to treat user-initiated stops identically to timeouts.
+- **Summary of Changes:**
+  - Created `src/lib/streamConfig.ts` exporting shared `CHAT_CONNECTION_TIMEOUT_MS` (`90_000ms`), `CHAT_STREAM_IDLE_TIMEOUT_MS` (`90_000ms`), `SSE_KEEPALIVE_INTERVAL_MS` (`10_000ms`), `processUpstreamDelta()`, and `finalizeReasoningStream()`.
+  - Updated `server.ts` `/api/chat` to emit `: keepalive\n\n` SSE heartbeats every 10s, stream `delta.reasoning_content`/`delta.reasoning` tokens live inside `<think>...</think>` blocks, flush trailing EOF buffer chunks, and raise an explicit error when `streamTimedOut` fires.
+  - Updated `src/components/ChatWorkspace.tsx` to align timeouts with `streamConfig.ts`, handle `\r?\n\r?\n` SSE frames + keepalive comments cleanly, flush trailing EOF bytes, and tag intentional Stop/switch aborts with `USER_CANCELLED_REASON`.
+- **Verification:** Added `Chat Stream Keepalive, Live Reasoning & Timeout Reliability` tests in `tests/smoke.test.ts` and ran `npm test`, `npm run lint`, and `npm run build`.
+
+### 2026-12-14 — Final NVIDIA Model Catalog Verification & Curation (`src/lib/models/catalog.ts`)
+- **Live `/v1/models` Verification Results:**
+  - Verified all candidate models directly against `https://integrate.api.nvidia.com/v1/models` and `GET /v1/models/{id}`:
+    - **Live (HTTP 200) & Included (9 models):** `nvidia/nemotron-3.5-lightning-30b-a3b` (Default · Fast), `nvidia/nemotron-3.5-bolt-e4b` (Fast), `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (Fast · Multimodal), `thinkingmachines/inkling-2-mini` (Fast · newly added), `z-ai/glm-5.3-flash` (Balanced · Multimodal, with `aliases: ['z-ai/glm-5-3-flash']` since hyphenated `z-ai/glm-5-3-flash` returns HTTP 404), `minimaxai/minimax-m3.1-flash` (Balanced · Multimodal), `poolside/laguna-xs-2.1` (Balanced · Coding), `nvidia/nemotron-3.5-super-vl-120b-a12b` (Advanced · Multimodal), `nvidia/nemotron-3-ultra-550b-a55b` (Advanced).
+    - **Unavailable / Excluded:** `deepseek-ai/deepseek-v4.1-flash` returned HTTP 410 Gone (EOL on `2026-11-16T08:00:00Z`) and is absent from `/v1/models`.
+    - **Removed / Kept Excluded:** Removed `moonshotai/kimi-k3.1-pro`, `mistralai/mistral-large-4-1t-a52b`, `google/gemma-3-12b-it`, and `google/gemma-3-4b-it`; kept `deepseek-ai/deepseek-v4-flash`, `minimaxai/minimax-m2.7`, `qwen/qwen3-next-80b-a3b-instruct`, `openai/gpt-oss-120b`, and `qwen/qwen3-next-80b-a3b-thinking` excluded.
+- **Verification:** Updated catalog assertions in `tests/smoke.test.ts` and verified tests, lint, and production build.
