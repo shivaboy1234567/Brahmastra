@@ -207,11 +207,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   return (
     <div className={`w-full max-w-[800px] mx-auto px-3 sm:px-6 ${isCentered ? 'pb-2' : 'pb-safe pt-2 pb-3 sm:pb-4'}`}>
       {/* Live web searching indicator */}
-      {searchStatus && (
+      {searchStatus?.status === 'searching' && (
         <div className="mb-2 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F5B82E]/12 text-[#18181A] dark:text-[#F3F3F0] text-xs border border-[#F5B82E]/35 w-fit mx-auto">
-          <Globe className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />
+          <Globe className="w-3.5 h-3.5 text-[#F5B82E] animate-pulse shrink-0" />
           <span className="truncate max-w-[260px] sm:max-w-md">
-            Searching web for &ldquo;{searchStatus.query}&rdquo;…
+            Searching the web…{searchStatus.query ? ` (${searchStatus.query})` : ''}
           </span>
         </div>
       )}

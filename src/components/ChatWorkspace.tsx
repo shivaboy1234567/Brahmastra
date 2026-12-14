@@ -590,7 +590,11 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
           } else if (eventType === 'search_status') {
             try {
               const statusData = JSON.parse(dataStr);
-              setSearchStatus(statusData);
+              if (statusData?.status === 'searching' && typeof statusData?.query === 'string') {
+                setSearchStatus(statusData);
+              } else {
+                setSearchStatus(null);
+              }
             } catch {
               // ignore
             }
@@ -600,6 +604,22 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
               if (Array.isArray(resData.sources)) {
                 messageSources = resData.sources;
                 setSearchStatus(null);
+                const latestSources = [...messageSources];
+                setConversations(prev =>
+                  prev.map(c => {
+                    if (c.id !== targetConv.id) return c;
+                    return {
+                      ...c,
+                      messages: c.messages.map(m => {
+                        if (m.id !== assistantMessageId) return m;
+                        return {
+                          ...m,
+                          sources: latestSources,
+                        };
+                      }),
+                    };
+                  })
+                );
               }
             } catch {
               // ignore

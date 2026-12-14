@@ -35,6 +35,70 @@ interface MessageItemProps {
   globalShowWork?: boolean;
 }
 
+export function isSafeCitationUrl(rawUrl: string): boolean {
+  if (typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    if (parsed.username || parsed.password) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function extractCitationDomain(rawUrl: string, providedDomain?: string): string {
+  if (typeof providedDomain === 'string' && providedDomain.trim()) {
+    return providedDomain.trim().replace(/^www\./i, '');
+  }
+  try {
+    return new URL(rawUrl).hostname.replace(/^www\./i, '');
+  } catch {
+    return rawUrl.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0] || '';
+  }
+}
+
+export function extractThinkingAndDisplay(
+  rawContent: string,
+  isStreaming = false
+): {
+  thinkingContent: string;
+  displayContent: string;
+  isThinkingActive: boolean;
+} {
+  if (!rawContent) {
+    return { thinkingContent: '', displayContent: '', isThinkingActive: false };
+  }
+
+  const thinkingParts: string[] = [];
+  let remaining = rawContent.replace(/<(think|thought)>([\s\S]*?)<\/\1>/gi, (_match, _tag, inner: string) => {
+    const cleaned = inner.trim();
+    if (cleaned) thinkingParts.push(cleaned);
+    return '\n';
+  });
+
+  let isThinkingActive = false;
+  const trailingMatch = remaining.match(/<(think|thought)>([\s\S]*)$/i);
+  if (trailingMatch) {
+    const cleanedTrailing = trailingMatch[2].trim();
+    if (cleanedTrailing) thinkingParts.push(cleanedTrailing);
+    remaining = remaining.slice(0, trailingMatch.index);
+    isThinkingActive = Boolean(isStreaming);
+  }
+
+  return {
+    thinkingContent: thinkingParts.join('\n\n---\n\n').trim(),
+    displayContent: remaining.trim(),
+    isThinkingActive,
+  };
+}
+
 export const MessageItem: React.FC<MessageItemProps> = ({
   message,
   userId,
@@ -49,6 +113,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   const isUser = message.role === 'user';
   const [copied, setCopied] = useState(false);
   const [showThinking, setShowThinking] = useState(false);
+  const [showCompactSearches, setShowCompactSearches] = useState(false);
   const [feedback, setFeedback] = useState<'up' | 'down' | null>(null);
   const [sharedToast, setSharedToast] = useState(false);
 
@@ -64,29 +129,15 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     setTimeout(() => setSharedToast(false), 2000);
   };
 
-  // Parse thinking content (supports <think>...</think> and <thought>...</thought>, including unclosed streaming state)
-  let thinkingContent = '';
-  let displayContent = message.content;
-  let isThinkingActive = false;
+  // Parse all thinking blocks (supports multi-round <think>...</think> and <thought>...</thought>, including streaming state)
+  const { thinkingContent, displayContent, isThinkingActive } = extractThinkingAndDisplay(
+    message.content,
+    Boolean(isStreaming)
+  );
 
-  const thinkStartTag = message.content.includes('<think>')
-    ? '<think>'
-    : message.content.includes('<thought>')
-    ? '<thought>'
-    : null;
-  const thinkEndTag = thinkStartTag === '<think>' ? '</think>' : '</thought>';
-
-  if (thinkStartTag) {
-    if (message.content.includes(thinkEndTag)) {
-      const parts = message.content.split(thinkEndTag);
-      thinkingContent = parts[0].replace(thinkStartTag, '').trim();
-      displayContent = parts.slice(1).join(thinkEndTag).trim();
-    } else {
-      isThinkingActive = Boolean(isStreaming);
-      thinkingContent = message.content.replace(thinkStartTag, '').trim();
-      displayContent = '';
-    }
-  }
+  const searchActivities = (message.activities || []).filter(a => a.type === 'search');
+  const activeSearchActivity = searchActivities.find(a => a.status === 'running');
+  const safeSources = (message.sources || []).filter(src => isSafeCitationUrl(src.url));
 
   // Live thinking timer stopwatch
   const thinkStartRef = useRef<number>(Date.now());
@@ -176,38 +227,47 @@ export const MessageItem: React.FC<MessageItemProps> = ({
               />
             )}
 
-            {/* Grounding Sources (if search was used) */}
-            {message.sources && message.sources.length > 0 && (
-              <div className="mb-3 p-3.5 rounded-2xl bm-surface-subtle border text-xs">
-                <div className="flex items-center gap-2 font-medium text-[#18181A] dark:text-[#F3F3F0] mb-2.5">
-                  <Globe className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />
-                  <span>Grounding Sources</span>
-                  <span className="text-[#8A8A84] dark:text-[#777A80] tabular-nums">· {message.sources.length}</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {message.sources.map((src, i) => (
-                    <a
-                      key={i}
-                      href={src.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-start gap-2 p-2.5 rounded-xl bm-card border hover:border-[#F5B82E]/70 transition-colors group/item"
-                    >
-                      <span className="text-[11px] font-mono font-semibold text-[#8F5E00] dark:text-[#F5B82E] shrink-0 tabular-nums">
-                        [{i + 1}]
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-medium text-[#18181A] dark:text-[#F3F3F0] truncate group-hover/item:text-[#8F5E00] dark:group-hover/item:text-[#F5B82E]">
-                          {src.title}
-                        </p>
-                        <p className="text-[11px] text-[#8A8A84] dark:text-[#777A80] truncate">
-                          {src.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]}
-                        </p>
+            {/* Compact inline web search progress while streaming */}
+            {isStreaming && activeSearchActivity && (
+              <div className="mb-2 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F5B82E]/10 border border-[#F5B82E]/30 text-xs text-[#18181A] dark:text-[#F3F3F0] w-fit">
+                <Loader2 className="w-3.5 h-3.5 text-[#F5B82E] animate-spin shrink-0" />
+                <span className="font-medium">Searching the web...</span>
+                {activeSearchActivity.detail && (
+                  <span className="text-[#5C5C57] dark:text-[#A4A4A0] truncate max-w-[260px] sm:max-w-md">
+                    · {activeSearchActivity.detail}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* Compact expandable completed searches when global Show Work is off */}
+            {!globalShowWork && searchActivities.length > 0 && !activeSearchActivity && (
+              <div className="mb-2 rounded-2xl bm-surface-subtle border overflow-hidden text-xs">
+                <button
+                  type="button"
+                  onClick={() => setShowCompactSearches(prev => !prev)}
+                  aria-expanded={showCompactSearches}
+                  className="w-full px-3.5 py-2 flex items-center justify-between text-[#5C5C57] dark:text-[#A4A4A0] hover:text-[#18181A] dark:hover:text-[#F3F3F0] transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-2">
+                    <Globe className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />
+                    <span className="font-medium text-[#18181A] dark:text-[#F3F3F0]">
+                      Web searches ({searchActivities.length})
+                    </span>
+                  </div>
+                  {showCompactSearches ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+                {showCompactSearches && (
+                  <div className="px-3.5 pb-2.5 pt-1.5 border-t border-[var(--border-hairline)] space-y-1.5">
+                    {searchActivities.map((act, idx) => (
+                      <div key={act.id || idx} className="text-[11px] text-[#5C5C57] dark:text-[#A4A4A0]">
+                        <span className="font-medium text-[#18181A] dark:text-[#F3F3F0]">{act.title}</span>
+                        {act.detail ? ` — ${act.detail}` : ''}
+                        {act.resultSummary ? ` (${act.resultSummary})` : ''}
                       </div>
-                      <ExternalLink className="w-3 h-3 text-[#8A8A84] group-hover/item:text-[#18181A] dark:group-hover/item:text-[#F3F3F0] shrink-0 mt-0.5" />
-                    </a>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -409,7 +469,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
               </ReactMarkdown>
 
               {/* Thinking placeholder before first token */}
-              {isStreaming && !message.content && (
+              {isStreaming && !message.content && !activeSearchActivity && (
                 <div className="flex items-center gap-2 text-xs text-[#8A8A84] dark:text-[#777A80] py-1.5">
                   <Loader2 className="w-3.5 h-3.5 text-[#F5B82E] animate-spin shrink-0" />
                   <span>Generating response…</span>
@@ -428,6 +488,56 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                 <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
                 <span>Generation error occurred. Please check your credentials or retry.</span>
               </div>
+            )}
+
+            {/* Grounding Source Citations beneath final assistant response */}
+            {safeSources.length > 0 && (
+              <section
+                aria-label="Sources"
+                className="mt-3 pt-3 border-t border-[var(--border-hairline)] text-xs"
+              >
+                <div className="flex items-center gap-2 font-medium text-[#18181A] dark:text-[#F3F3F0] mb-2">
+                  <Globe className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />
+                  <span>Sources</span>
+                  <span className="text-[#8A8A84] dark:text-[#777A80] tabular-nums">· {safeSources.length}</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {safeSources.map((src, i) => {
+                    const domain = extractCitationDomain(src.url, src.domain);
+                    return (
+                      <a
+                        key={`${src.url}-${i}`}
+                        href={src.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-start gap-2.5 p-2.5 rounded-xl bm-surface-subtle border hover:border-[#F5B82E]/70 transition-colors group/item"
+                      >
+                        <span className="text-[11px] font-mono font-semibold text-[#8F5E00] dark:text-[#F5B82E] shrink-0 tabular-nums mt-0.5">
+                          [{i + 1}]
+                        </span>
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <p className="text-xs font-medium text-[#18181A] dark:text-[#F3F3F0] truncate group-hover/item:text-[#8F5E00] dark:group-hover/item:text-[#F5B82E]">
+                            {src.title}
+                          </p>
+                          <div className="flex items-center gap-1.5 text-[11px] text-[#5C5C57] dark:text-[#A4A4A0] truncate">
+                            <span className="font-medium truncate">{domain}</span>
+                            {src.publishedDate && (
+                              <>
+                                <span className="text-[#8A8A84] dark:text-[#777A80]">·</span>
+                                <span className="shrink-0 tabular-nums">{src.publishedDate}</span>
+                              </>
+                            )}
+                          </div>
+                          <p className="text-[10.5px] font-mono text-[#8A8A84] dark:text-[#777A80] truncate">
+                            {src.url}
+                          </p>
+                        </div>
+                        <ExternalLink className="w-3 h-3 text-[#8A8A84] group-hover/item:text-[#18181A] dark:group-hover/item:text-[#F3F3F0] shrink-0 mt-0.5" />
+                      </a>
+                    );
+                  })}
+                </div>
+              </section>
             )}
 
             {/* Action Bar: Always visible on mobile touchscreens, hover on desktop */}

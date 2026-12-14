@@ -1691,18 +1691,523 @@ describe('Chat Stream Keepalive, Live Reasoning & Timeout Reliability', () => {
     assert.deepStrictEqual(finalizeReasoningStream(stateB), ['\n</think>']);
   });
 
-  it('wires SSE keepalive heartbeats, explicit timeout errors, and clean user cancellation in server.ts and ChatWorkspace.tsx', async () => {
+  it('wires SSE keepalive heartbeats, explicit timeout errors, and clean user cancellation in server.ts, nvidiaWebLoop.ts, and ChatWorkspace.tsx', async () => {
     const fs = await import('node:fs/promises');
     const serverCode = await fs.readFile('server.ts', 'utf-8');
+    const nvidiaLoopCode = await fs.readFile('src/server/nvidiaWebLoop.ts', 'utf-8');
     const workspaceCode = await fs.readFile('src/components/ChatWorkspace.tsx', 'utf-8');
 
     assert.ok(serverCode.includes('SSE_KEEPALIVE_INTERVAL_MS'));
     assert.ok(serverCode.includes(': keepalive\\n\\n'));
-    assert.ok(serverCode.includes('CHAT_STREAM_IDLE_TIMEOUT_MS'));
-    assert.ok(serverCode.includes('streamTimedOut'));
+    assert.ok(nvidiaLoopCode.includes('CHAT_STREAM_IDLE_TIMEOUT_MS'));
+    assert.ok(nvidiaLoopCode.includes('streamTimedOut'));
     assert.ok(workspaceCode.includes('CHAT_CONNECTION_TIMEOUT_MS'));
     assert.ok(workspaceCode.includes('CHAT_STREAM_IDLE_TIMEOUT_MS'));
     assert.ok(workspaceCode.includes('USER_CANCELLED_REASON'));
   });
 });
+
+describe('Tavily Native Web Search & NVIDIA Tool-Calling Integration', () => {
+  it('enforces Web Search toggle OFF (omits tools and never calls Tavily) and respects model no-search decision when toggle ON', async () => {
+    const { runNvidiaChatWithWebTool } = await import('../src/server/nvidiaWebLoop.ts');
+    const { shouldPerformWebSearch } = await import('../src/server/search.ts');
+
+    assert.strictEqual(shouldPerformWebSearch('Latest breaking news today', false), false);
+    assert.strictEqual(shouldPerformWebSearch('What is 2+2?', true), true);
+
+    const originalFetch = globalThis.fetch;
+    const nvidiaRequests: any[] = [];
+    let tavilyCalls = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('api.tavily.com')) {
+        tavilyCalls++;
+        return new Response(JSON.stringify({ results: [] }), { status: 200 });
+      }
+      const parsedBody = init?.body ? JSON.parse(String(init.body)) : {};
+      nvidiaRequests.push(parsedBody);
+      return new Response(
+        'data: {"choices":[{"delta":{"content":"Direct answer without search."}}]}\n\ndata: [DONE]\n\n',
+        { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+      );
+    }) as any;
+
+    try {
+      // 1. Toggle OFF: zero tools sent, zero Tavily calls
+      const chunksOff: string[] = [];
+      const resOff = await runNvidiaChatWithWebTool({
+        apiKey: 'nvapi-test',
+        tavilyApiKey: 'tvly-test',
+        baseUrl: 'https://integrate.api.nvidia.com/v1',
+        model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+        modelName: 'Nemotron 3.5 Lightning',
+        supportsToolCalling: true,
+        webSearchEnabled: false,
+        lastUserMessage: 'What is the latest news today?',
+        systemPrompt: 'System',
+        historyMessages: [{ role: 'user', content: 'What is the latest news today?' }],
+        temperature: 0.4,
+        maxTokens: 1024,
+        abortSignal: new AbortController().signal,
+        callbacks: {
+          onActivity: () => {},
+          onSearchStatus: () => {},
+          onSearchResults: () => {},
+          onChunk: c => chunksOff.push(c),
+        },
+      });
+      assert.strictEqual(resOff.ok, true);
+      assert.strictEqual(resOff.searchCallsExecuted, 0);
+      assert.strictEqual(tavilyCalls, 0);
+      assert.strictEqual(nvidiaRequests[0].tools, undefined);
+      assert.strictEqual(chunksOff.join(''), 'Direct answer without search.');
+
+      // 2. Toggle ON, model chooses NOT to call `web` tool
+      const chunksNoTool: string[] = [];
+      const resNoTool = await runNvidiaChatWithWebTool({
+        apiKey: 'nvapi-test',
+        tavilyApiKey: 'tvly-test',
+        baseUrl: 'https://integrate.api.nvidia.com/v1',
+        model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+        modelName: 'Nemotron 3.5 Lightning',
+        supportsToolCalling: true,
+        webSearchEnabled: true,
+        lastUserMessage: 'Explain binary search in Python.',
+        systemPrompt: 'System',
+        historyMessages: [{ role: 'user', content: 'Explain binary search in Python.' }],
+        temperature: 0.4,
+        maxTokens: 1024,
+        abortSignal: new AbortController().signal,
+        callbacks: {
+          onActivity: () => {},
+          onSearchStatus: () => {},
+          onSearchResults: () => {},
+          onChunk: c => chunksNoTool.push(c),
+        },
+      });
+      assert.strictEqual(resNoTool.ok, true);
+      assert.strictEqual(resNoTool.searchCallsExecuted, 0);
+      assert.strictEqual(tavilyCalls, 0);
+      assert.ok(Array.isArray(nvidiaRequests[1].tools));
+      assert.strictEqual(nvidiaRequests[1].tools[0].function.name, 'web');
+      assert.strictEqual(nvidiaRequests[1].tool_choice, 'auto');
+      assert.strictEqual(chunksNoTool.join(''), 'Direct answer without search.');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('executes Tavily POST /search with exact defaults, preserves metadata, and streams answer from the selected NVIDIA model', async () => {
+    const { runNvidiaChatWithWebTool } = await import('../src/server/nvidiaWebLoop.ts');
+
+    const originalFetch = globalThis.fetch;
+    const nvidiaRequests: any[] = [];
+    const tavilyRequests: Array<{ headers: Record<string, string>; body: any }> = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === 'https://api.tavily.com/search') {
+        const hdrs: Record<string, string> = {};
+        if (init?.headers && typeof init.headers === 'object') {
+          for (const [k, v] of Object.entries(init.headers as Record<string, string>)) {
+            hdrs[k.toLowerCase()] = v;
+          }
+        }
+        tavilyRequests.push({
+          headers: hdrs,
+          body: JSON.parse(String(init?.body || '{}')),
+        });
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                title: 'NVIDIA Nemotron 3.5 Release Notes',
+                url: 'https://developer.nvidia.com/blog/nemotron-3-5?utm_source=test',
+                content: 'Official release notes covering latency and multimodal capabilities.',
+                score: 0.96,
+                published_date: '2026-12-01',
+              },
+              {
+                title: 'Invalid Localhost Source Must Be Dropped',
+                url: 'http://127.0.0.1:8080/secret',
+                content: 'Should never pass safe URL validation.',
+                score: 0.5,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const body = JSON.parse(String(init?.body || '{}'));
+      nvidiaRequests.push(body);
+
+      if (nvidiaRequests.length === 1) {
+        return new Response(
+          [
+            'data: {"choices":[{"delta":{"reasoning_content":"Need live release notes."}}]}\n\n',
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_web_1","type":"function","function":{"name":"web","arguments":"{\\"query\\":\\"NVIDIA Nemotron 3.5 release notes\\"}"}}]}}]}\n\n',
+            'data: [DONE]\n\n',
+          ].join(''),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+        );
+      }
+
+      return new Response(
+        [
+          'data: {"choices":[{"delta":{"reasoning_content":"Synthesizing verified snippet."}}]}\n\n',
+          'data: {"choices":[{"delta":{"content":"Nemotron 3.5 release notes highlight multimodal improvements."}}]}\n\n',
+          'data: [DONE]\n\n',
+        ].join(''),
+        { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+      );
+    }) as any;
+
+    try {
+      const statuses: Array<{ status: string; query: string }> = [];
+      let emittedSources: any[] = [];
+      const chunks: string[] = [];
+
+      const res = await runNvidiaChatWithWebTool({
+        apiKey: 'nvapi-secret',
+        tavilyApiKey: 'tvly-secret-123',
+        baseUrl: 'https://integrate.api.nvidia.com/v1',
+        model: 'z-ai/glm-5.3-flash',
+        modelName: 'GLM 5.3 Flash',
+        supportsToolCalling: true,
+        webSearchEnabled: true,
+        lastUserMessage: 'What is in the NVIDIA Nemotron 3.5 release notes?',
+        systemPrompt: 'Base prompt',
+        historyMessages: [{ role: 'user', content: 'What is in the NVIDIA Nemotron 3.5 release notes?' }],
+        temperature: 0.4,
+        maxTokens: 2048,
+        abortSignal: new AbortController().signal,
+        callbacks: {
+          onActivity: () => {},
+          onSearchStatus: s => statuses.push(s),
+          onSearchResults: sources => {
+            emittedSources = sources;
+          },
+          onChunk: c => chunks.push(c),
+        },
+      });
+
+      assert.strictEqual(res.ok, true);
+      assert.strictEqual(res.searchCallsExecuted, 1);
+      assert.strictEqual(tavilyRequests.length, 1);
+      assert.strictEqual(tavilyRequests[0].headers['authorization'], 'Bearer tvly-secret-123');
+      assert.deepStrictEqual(tavilyRequests[0].body, {
+        query: 'NVIDIA Nemotron 3.5 release notes',
+        search_depth: 'basic',
+        topic: 'general',
+        max_results: 5,
+        include_answer: false,
+        include_raw_content: false,
+      });
+
+      // Verify same selected NVIDIA model used on every round and tool result returned cleanly
+      assert.strictEqual(nvidiaRequests.length, 2);
+      assert.strictEqual(nvidiaRequests[0].model, 'z-ai/glm-5.3-flash');
+      assert.strictEqual(nvidiaRequests[1].model, 'z-ai/glm-5.3-flash');
+      const toolMsg = nvidiaRequests[1].messages.find((m: any) => m.role === 'tool');
+      assert.ok(toolMsg);
+      const toolPayload = JSON.parse(toolMsg.content);
+      assert.strictEqual(toolPayload.ok, true);
+      assert.strictEqual(toolPayload.results.length, 1);
+      assert.strictEqual(toolPayload.results[0].url, 'https://developer.nvidia.com/blog/nemotron-3-5?utm_source=test');
+      assert.strictEqual(toolPayload.results[0].domain, 'developer.nvidia.com');
+      assert.strictEqual(toolPayload.results[0].published_date, '2026-12-01');
+
+      // Status transitions & preserved citations
+      assert.strictEqual(statuses[0].status, 'searching');
+      assert.strictEqual(statuses[statuses.length - 1].status, 'completed');
+      assert.strictEqual(emittedSources.length, 1);
+      assert.strictEqual(emittedSources[0].title, 'NVIDIA Nemotron 3.5 Release Notes');
+      assert.strictEqual(emittedSources[0].url, 'https://developer.nvidia.com/blog/nemotron-3-5?utm_source=test');
+      assert.strictEqual(emittedSources[0].domain, 'developer.nvidia.com');
+      assert.strictEqual(emittedSources[0].publishedDate, '2026-12-01');
+      assert.strictEqual(emittedSources[0].score, 0.96);
+
+      // Verify multi-round reasoning is extracted cleanly without leaking tags into Markdown display
+      const { extractThinkingAndDisplay } = await import('../src/components/MessageItem.tsx');
+      const parsed = extractThinkingAndDisplay(chunks.join(''), false);
+      assert.ok(parsed.thinkingContent.includes('Need live release notes.'));
+      assert.ok(parsed.thinkingContent.includes('Synthesizing verified snippet.'));
+      assert.strictEqual(parsed.displayContent, 'Nemotron 3.5 release notes highlight multimodal improvements.');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('caps searches at 3 calls per turn, deduplicates identical queries, and handles empty Tavily results safely', async () => {
+    const { runNvidiaChatWithWebTool } = await import('../src/server/nvidiaWebLoop.ts');
+
+    const originalFetch = globalThis.fetch;
+    let round = 0;
+    let tavilyHttpCount = 0;
+    const nvidiaRequests: any[] = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === 'https://api.tavily.com/search') {
+        tavilyHttpCount++;
+        const reqBody = JSON.parse(String(init?.body || '{}'));
+        if (reqBody.query === 'empty query result') {
+          return new Response(JSON.stringify({ results: [] }), { status: 200 });
+        }
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                title: `Result for ${reqBody.query}`,
+                url: `https://example.org/${encodeURIComponent(reqBody.query)}`,
+                content: 'Verified snippet.',
+                score: 0.85,
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+
+      const body = JSON.parse(String(init?.body || '{}'));
+      nvidiaRequests.push(body);
+      round++;
+
+      if (round === 1) {
+        // 4 tool calls requested, including 1 duplicate query ('alpha topic' x2), 'beta topic', 'empty query result'
+        // Only 3 unique non-duplicate searches allowed per turn!
+        return new Response(
+          `data: ${JSON.stringify({
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    { index: 0, id: 'c1', type: 'function', function: { name: 'web', arguments: '{"query":"alpha topic"}' } },
+                    { index: 1, id: 'c2', type: 'function', function: { name: 'web', arguments: '{"query":"alpha topic"}' } },
+                    { index: 2, id: 'c3', type: 'function', function: { name: 'web', arguments: '{"query":"beta topic"}' } },
+                    { index: 3, id: 'c4', type: 'function', function: { name: 'web', arguments: '{"query":"empty query result"}' } },
+                    { index: 4, id: 'c5', type: 'function', function: { name: 'web', arguments: '{"query":"fourth exceeded query"}' } },
+                  ],
+                },
+              },
+            ],
+          })}\n\ndata: [DONE]\n\n`,
+          { status: 200 }
+        );
+      }
+
+      return new Response(
+        'data: {"choices":[{"delta":{"content":"Completed after bounded searches."}}]}\n\ndata: [DONE]\n\n',
+        { status: 200 }
+      );
+    }) as any;
+
+    try {
+      const res = await runNvidiaChatWithWebTool({
+        apiKey: 'nvapi-test',
+        tavilyApiKey: 'tvly-test',
+        baseUrl: 'https://integrate.api.nvidia.com/v1',
+        model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+        modelName: 'Nemotron 3.5 Lightning',
+        supportsToolCalling: true,
+        webSearchEnabled: true,
+        lastUserMessage: 'Compare alpha and beta topics',
+        systemPrompt: 'System',
+        historyMessages: [{ role: 'user', content: 'Compare alpha and beta topics' }],
+        temperature: 0.4,
+        maxTokens: 1024,
+        abortSignal: new AbortController().signal,
+        callbacks: {
+          onActivity: () => {},
+          onSearchStatus: () => {},
+          onSearchResults: () => {},
+          onChunk: () => {},
+        },
+      });
+
+      assert.strictEqual(res.ok, true);
+      assert.strictEqual(res.searchCallsExecuted, 3);
+      assert.strictEqual(tavilyHttpCount, 3, 'Duplicate query must use turn cache and max 3 unique searches executed');
+      assert.strictEqual(res.sources.length, 2, 'Empty result should not fabricate URLs');
+      assert.strictEqual(nvidiaRequests[1].tool_choice, 'none', 'Once cap of 3 is reached, tool_choice must lock to none');
+
+      const toolMessages = nvidiaRequests[1].messages.filter((m: any) => m.role === 'tool');
+      assert.strictEqual(toolMessages.length, 5);
+      const duplicateReply = JSON.parse(toolMessages[1].content);
+      assert.strictEqual(duplicateReply.cached_duplicate_query, true);
+      const capExceededReply = JSON.parse(toolMessages[4].content);
+      assert.strictEqual(capExceededReply.ok, false);
+      assert.ok(capExceededReply.error.includes('Maximum of 3 web searches per assistant turn reached'));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('runs bounded direct Tavily fallback when selected model lacks tool calling while preserving the selected model', async () => {
+    const { runNvidiaChatWithWebTool } = await import('../src/server/nvidiaWebLoop.ts');
+
+    const originalFetch = globalThis.fetch;
+    const nvidiaRequests: any[] = [];
+    let tavilyCalls = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === 'https://api.tavily.com/search') {
+        tavilyCalls++;
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                title: 'Fallback Verified Source',
+                url: 'https://docs.python.org/3/',
+                content: 'Python 3 documentation snippet.',
+                score: 0.91,
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+
+      const body = JSON.parse(String(init?.body || '{}'));
+      nvidiaRequests.push(body);
+      return new Response(
+        'data: {"choices":[{"delta":{"content":"Fallback grounded response."}}]}\n\ndata: [DONE]\n\n',
+        { status: 200 }
+      );
+    }) as any;
+
+    try {
+      const chunks: string[] = [];
+      const res = await runNvidiaChatWithWebTool({
+        apiKey: 'nvapi-test',
+        tavilyApiKey: 'tvly-test',
+        baseUrl: 'https://integrate.api.nvidia.com/v1',
+        model: 'poolside/laguna-xs-2.1',
+        modelName: 'Laguna XS 2.1',
+        supportsToolCalling: false,
+        webSearchEnabled: true,
+        lastUserMessage: 'Latest Python 3 docs features',
+        systemPrompt: 'Base system prompt',
+        historyMessages: [{ role: 'user', content: 'Latest Python 3 docs features' }],
+        temperature: 0.4,
+        maxTokens: 1024,
+        abortSignal: new AbortController().signal,
+        callbacks: {
+          onActivity: () => {},
+          onSearchStatus: () => {},
+          onSearchResults: () => {},
+          onChunk: c => chunks.push(c),
+        },
+      });
+
+      assert.strictEqual(res.ok, true);
+      assert.strictEqual(res.usedFallbackSearch, true);
+      assert.strictEqual(res.searchCallsExecuted, 1);
+      assert.strictEqual(tavilyCalls, 1);
+      assert.strictEqual(nvidiaRequests.length, 1);
+      assert.strictEqual(nvidiaRequests[0].model, 'poolside/laguna-xs-2.1');
+      assert.strictEqual(nvidiaRequests[0].tools, undefined);
+      assert.ok(nvidiaRequests[0].messages[0].content.includes('https://docs.python.org/3/'));
+      assert.strictEqual(chunks.join(''), 'Fallback grounded response.');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('validates web tool arguments and classifies Tavily auth, rate-limit, quota, and timeout errors cleanly', async () => {
+    const {
+      validateWebToolArguments,
+      validateSafeWebUrl,
+      searchTavily,
+    } = await import('../src/server/search.ts');
+
+    // Tool argument validation
+    const valid = validateWebToolArguments({ query: '  React 19 docs ', max_results: 7, recency: 'week' });
+    assert.strictEqual(valid.valid, true);
+    if (valid.valid) {
+      assert.strictEqual(valid.data.query, 'React 19 docs');
+      assert.strictEqual(valid.data.maxResults, 7);
+      assert.strictEqual(valid.data.recency, 'week');
+    }
+    assert.strictEqual(validateWebToolArguments({ query: '' }).valid, false);
+    assert.strictEqual(validateWebToolArguments({ query: 'ok', recency: 'hourly' }).valid, false);
+    assert.strictEqual(validateWebToolArguments('not-an-object').valid, false);
+
+    // Safe URL checks
+    assert.strictEqual(validateSafeWebUrl('https://docs.tavily.com/welcome').valid, true);
+    assert.strictEqual(validateSafeWebUrl('javascript:alert(1)').valid, false);
+    assert.strictEqual(validateSafeWebUrl('http://localhost:3000/api').valid, false);
+    assert.strictEqual(validateSafeWebUrl('http://127.0.0.1/admin').valid, false);
+    assert.strictEqual(validateSafeWebUrl('http://169.254.169.254/latest/meta-data').valid, false);
+
+    // Missing API key
+    const missingRes = await searchTavily({ query: 'test', apiKey: '' });
+    assert.strictEqual(missingRes.ok, false);
+    assert.strictEqual(missingRes.errorCode, 'MISSING_API_KEY');
+
+    const originalFetch = globalThis.fetch;
+    try {
+      // 401 Invalid API key
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ detail: { error: 'Invalid API key' } }), { status: 401 })) as any;
+      const authRes = await searchTavily({ query: 'test', apiKey: 'bad-key' });
+      assert.strictEqual(authRes.ok, false);
+      assert.strictEqual(authRes.errorCode, 'INVALID_API_KEY');
+
+      // 429 Rate limited
+      globalThis.fetch = (async () =>
+        new Response('Too many requests', { status: 429, headers: { 'Retry-After': '12' } })) as any;
+      const rateRes = await searchTavily({ query: 'test', apiKey: 'tvly-test' });
+      assert.strictEqual(rateRes.ok, false);
+      assert.strictEqual(rateRes.errorCode, 'RATE_LIMITED');
+      assert.ok(rateRes.error?.includes('12s'));
+
+      // 432/433 Quota exceeded
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ detail: { error: 'Usage limit exceeded' } }), { status: 432 })) as any;
+      const quotaRes = await searchTavily({ query: 'test', apiKey: 'tvly-test' });
+      assert.strictEqual(quotaRes.ok, false);
+      assert.strictEqual(quotaRes.errorCode, 'QUOTA_EXCEEDED');
+
+      // Timeout
+      globalThis.fetch = (async (_url: any, init?: RequestInit) => {
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            const err = new Error('Aborted');
+            err.name = 'AbortError';
+            reject(err);
+          });
+        });
+      }) as any;
+      const timeoutRes = await searchTavily({ query: 'test', apiKey: 'tvly-test', timeoutMs: 25 });
+      assert.strictEqual(timeoutRes.ok, false);
+      assert.strictEqual(timeoutRes.errorCode, 'TIMEOUT');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('renders citations beneath the response body with validated clickable URLs and never leaks TAVILY_API_KEY to client files', async () => {
+    const fs = await import('node:fs/promises');
+    const messageItemCode = await fs.readFile('src/components/MessageItem.tsx', 'utf-8');
+    const workspaceCode = await fs.readFile('src/components/ChatWorkspace.tsx', 'utf-8');
+    const composerCode = await fs.readFile('src/components/ChatComposer.tsx', 'utf-8');
+
+    // Citations render AFTER <ReactMarkdown> body, never before
+    const markdownIdx = messageItemCode.indexOf('<ReactMarkdown');
+    const sourcesSectionIdx = messageItemCode.indexOf('aria-label="Sources"');
+    assert.ok(markdownIdx > 0 && sourcesSectionIdx > markdownIdx, 'Source citations must appear beneath the final assistant response');
+    assert.ok(messageItemCode.includes('isSafeCitationUrl'));
+    assert.ok(messageItemCode.includes('src.publishedDate'));
+
+    // Never expose TAVILY_API_KEY in client files
+    assert.strictEqual(messageItemCode.includes('TAVILY_API_KEY'), false);
+    assert.strictEqual(workspaceCode.includes('TAVILY_API_KEY'), false);
+    assert.strictEqual(composerCode.includes('TAVILY_API_KEY'), false);
+  });
+});
+
 

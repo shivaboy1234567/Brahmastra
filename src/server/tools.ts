@@ -4,8 +4,9 @@ import {
   SearchSource,
 } from '../types/chat.ts';
 import {
-  extractSearchQuery,
-  performWebSearchDetailed,
+  searchTavily,
+  TavilyRecency,
+  validateWebToolArguments,
 } from './search.ts';
 import {
   formatAttachmentsForPrompt,
@@ -49,6 +50,8 @@ export interface WebSearchToolOutput {
   query: string;
   sources: SearchSource[];
   providerWarnings: string[];
+  errorCode?: string;
+  retryAfterSec?: number;
 }
 
 /**
@@ -83,50 +86,51 @@ export function extractCalculatorExpression(prompt: string): string | null {
   return evaluated !== null ? normalized : null;
 }
 
-export const webSearchTool: ToolDefinition<{ query: string }, WebSearchToolOutput> = {
+export const webSearchTool: ToolDefinition<
+  { query: string; maxResults: number; recency?: TavilyRecency },
+  WebSearchToolOutput
+> = {
   id: 'web_search',
-  name: 'Web Search Grounding',
-  description: 'Queries DuckDuckGo and Wikipedia for current real-world documentation and facts.',
-  timeoutMs: 8000,
+  name: 'Tavily Web Search',
+  description: 'Search the internet via Tavily for current information, relevant websites, recent news and supporting sources.',
+  timeoutMs: 12000,
   validateInput(input: unknown) {
-    if (!input || typeof input !== 'object' || typeof (input as any).query !== 'string') {
-      return { valid: false, error: 'Search tool requires a string query.' };
-    }
-    const query = extractSearchQuery((input as any).query);
-    if (!query) {
-      return { valid: false, error: 'Search query cannot be empty.' };
-    }
-    return { valid: true, data: { query } };
+    return validateWebToolArguments(input);
   },
   async execute(input) {
-    const start = Date.now();
-    const detailed = await performWebSearchDetailed(input.query);
-    const durationMs = Math.max(1, Date.now() - start);
-    if (detailed.results.length === 0 && detailed.providerWarnings.length > 0) {
+    const res = await searchTavily({
+      query: input.query,
+      maxResults: input.maxResults,
+      recency: input.recency,
+    });
+
+    if (!res.ok) {
       return {
         ok: false,
         toolId: 'web_search',
-        summary: 'Web search returned 0 results with provider warnings.',
+        summary: res.error || 'Tavily web search failed.',
         data: {
           query: input.query,
           sources: [],
-          providerWarnings: detailed.providerWarnings,
+          providerWarnings: res.providerWarnings,
+          errorCode: res.errorCode,
+          retryAfterSec: res.retryAfterSec,
         },
-        error: detailed.providerWarnings.join('; '),
-        durationMs,
+        error: res.error || res.providerWarnings.join('; '),
+        durationMs: res.durationMs,
       };
     }
 
     return {
       ok: true,
       toolId: 'web_search',
-      summary: `Retrieved ${detailed.results.length} sources for "${input.query}"`,
+      summary: `Retrieved ${res.results.length} sources for "${input.query}"`,
       data: {
         query: input.query,
-        sources: detailed.results,
-        providerWarnings: detailed.providerWarnings,
+        sources: res.results,
+        providerWarnings: res.providerWarnings,
       },
-      durationMs,
+      durationMs: res.durationMs,
     };
   },
 };

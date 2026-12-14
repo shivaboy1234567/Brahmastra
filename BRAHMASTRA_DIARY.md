@@ -287,19 +287,15 @@ flowchart TB
 
 ---
 
-### 3.6 Web Search & Real-Time Grounding
-- **Files:** `src/server/search.ts`, `server.ts`, `src/components/MessageItem.tsx`
-- **Trigger Logic (`shouldPerformWebSearch`):**
-  1. Manual toggle (`webSearch === true`) → always `true`.
-  2. Query `< 4` chars or basic greeting (`hi`, `hello`, `test`, `ping`, etc.) → `false`.
-  3. Coding/refactoring/math commands (`^(write|build|create|fix|refactor|update|debug|explain) ... (code|function|component|...)` or `^(solve|convert|calculate|compute) \d+`) → `false`.
-  4. Real-world fact triggers (`who is`, `latest news`, `today`, `current price`, `stock price`, `weather in`, `2025`, `2026`, `http://`, `https://`, etc.) or questions ending in `?` containing `latest`/`recent`/`announced` → `true`.
-- **Retrieval (`performWebSearch`):**
-  1. Cleans query via `extractSearchQuery` (strips preambles, trims to ~120 chars).
-  2. Fetches `https://html.duckduckgo.com/html/?q=...` (4s timeout), splits HTML by `class="result__body"`, extracts title/snippet/URL via regex, decodes `uddg=` redirects.
-  3. If `< 2` results found, queries Wikipedia OpenSearch (`en.wikipedia.org/w/api.php?action=opensearch`, 3s timeout) and deduplicates URLs.
-  4. Returns at most **4** `SearchResult` items.
-- **Injection & Rendering:** Server injects results into the `system` prompt and streams `event: search_results` to the client. `MessageItem` renders clickable citation cards (`Grounding Sources (N)`) above the thinking block/markdown body.
+### 3.6 Web Search & Real-Time Grounding (Tavily + NVIDIA `web` Tool)
+- **Files:** `src/server/search.ts`, `src/server/nvidiaWebLoop.ts`, `src/server/tools.ts`, `server.ts`, `src/components/ChatComposer.tsx`, `src/components/ChatWorkspace.tsx`, `src/components/MessageItem.tsx`
+- **Toggle Control:** Strictly governed by the composer **Search** toggle (`webSearch === true`). When `webSearch === false`, `runNvidiaChatWithWebTool` omits `tools` completely and never calls Tavily.
+- **Native Tool-Calling Loop (`src/server/nvidiaWebLoop.ts`):**
+  1. For models with `toolCallingSupport === true`, sends `NVIDIA_WEB_TOOL` (`name: "web"`, args: `query`, optional `max_results`, optional `recency` mapped to `day | week | month | year`) with `tool_choice: "auto"`.
+  2. Executes validated Tavily requests (`POST https://api.tavily.com/search`, `Authorization: Bearer process.env.TAVILY_API_KEY`, `search_depth: "basic"`, `topic: "general"`, `max_results: 5`, `include_answer: false`, `include_raw_content: false`) up to `MAX_WEB_SEARCH_CALLS_PER_TURN = 3`, with per-turn `queryCache` deduplication, protocol/private-host filtering (`validateSafeWebUrl`), and structured error classification (`MISSING_API_KEY`, `INVALID_API_KEY`, `RATE_LIMITED`, `QUOTA_EXCEEDED`, `TIMEOUT`, `INVALID_REQUEST`, `SERVER_ERROR`).
+  3. Returns untrusted structured snippet payloads to the **same selected NVIDIA model** via `role: "tool"` messages and streams the grounded final answer over SSE (`tool_choice: "none"` once the 3-call limit is reached).
+  4. For non-tool-calling models (or runtime HTTP 400/422 `tools` rejection), executes 1 bounded direct Tavily fallback search and injects untrusted grounding snippets into the system addendum while keeping the exact selected NVIDIA model.
+- **Frontend Status & Citations:** `ChatComposer` and `MessageItem` display compact `"Searching the web..."` activity while searching, completed search steps live inside `ShowWorkTimeline` (or a compact fallback drawer when `globalShowWork` is off), and clickable **Sources** cards (`title`, `domain`, clickable original `url`, optional `publishedDate`) render beneath the final assistant response. `MessageItem.extractThinkingAndDisplay()` strips and groups all multi-round `<think>`/`<thought>` blocks across tool and answer rounds.
 
 ---
 
@@ -687,3 +683,12 @@ Verified directly in `/app/applet`:
     - **Unavailable / Excluded:** `deepseek-ai/deepseek-v4.1-flash` returned HTTP 410 Gone (EOL on `2026-11-16T08:00:00Z`) and is absent from `/v1/models`.
     - **Removed / Kept Excluded:** Removed `moonshotai/kimi-k3.1-pro`, `mistralai/mistral-large-4-1t-a52b`, `google/gemma-3-12b-it`, and `google/gemma-3-4b-it`; kept `deepseek-ai/deepseek-v4-flash`, `minimaxai/minimax-m2.7`, `qwen/qwen3-next-80b-a3b-instruct`, `openai/gpt-oss-120b`, and `qwen/qwen3-next-80b-a3b-thinking` excluded.
 - **Verification:** Updated catalog assertions in `tests/smoke.test.ts` and verified tests, lint, and production build.
+
+### 2026-12-14 — Native Tavily Web Search & NVIDIA Tool-Calling Integration (`src/server/search.ts`, `src/server/nvidiaWebLoop.ts`, `server.ts`, `src/components/*`)
+- **Summary of Changes:**
+  - Replaced DuckDuckGo HTML/Wikipedia scraping with the official server-side **Tavily Search API** (`POST https://api.tavily.com/search`) authenticated via `process.env.TAVILY_API_KEY` (documented in `.env.example` and `README.md`, never exposed to browser clients).
+  - Created `src/server/nvidiaWebLoop.ts` implementing multi-round NVIDIA NIM inference with the native `web` tool (`tool_choice: 'auto'`), capped at 3 unique searches per turn with query deduplication, strict `validateWebToolArguments` + `validateSafeWebUrl` filtering, and bounded direct Tavily fallback for models with `toolCallingSupport: false` or HTTP 400 tool rejection.
+  - Updated `server.ts`, `src/server/tools.ts`, `src/assistant/capabilities.ts`, and `src/types/chat.ts` (`SearchSource` extended with `domain`, `score`, `publishedDate`).
+  - Updated `ChatWorkspace.tsx`, `ChatComposer.tsx`, and `MessageItem.tsx`: compact `"Searching the web..."` live status, expandable search steps, multi-round `<think>`/`<thought>` block extraction (`extractThinkingAndDisplay`), and validated clickable **Sources** citations placed beneath the final assistant response.
+- **Verification:** Added `Tavily Native Web Search & NVIDIA Tool-Calling Integration` suite in `tests/smoke.test.ts` and verified `npm test`, `npm run lint`, and `npm run build`.
+

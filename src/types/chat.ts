@@ -12,7 +12,10 @@ export const EFFORT_OPTIONS: { level: EffortLevel; label: string; desc: string }
 export interface SearchSource {
   title: string;
   url: string;
+  domain?: string;
   snippet: string;
+  score?: number;
+  publishedDate?: string;
 }
 
 export type ActivityStatus = 'pending' | 'running' | 'completed' | 'failed';

@@ -20,6 +20,9 @@ Ensure your `.env` contains:
 # Required: NVIDIA NIM API key from build.nvidia.com
 NVIDIA_API_KEY=nvapi-your-key-here
 
+# Required for live Web Search: Tavily Search API key (kept strictly server-side)
+TAVILY_API_KEY=tvly-your-key-here
+
 # Optional: Default model (defaults to nvidia/nemotron-3.5-lightning-30b-a3b if unspecified)
 NVIDIA_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
 
@@ -32,7 +35,7 @@ PORT=3000
 
 > **Authentication & Config**:
 > - Backend routes (`/api/chat`, `/api/models/health`, `/api/models/test`) verify Firebase ID tokens using `firebase-admin` initialized with `projectId` from `firebase-applet-config.json` (or `FIREBASE_PROJECT_ID`). No committed service account secrets are required.
-> - All inference calls are strictly proxied through `server.ts`; `NVIDIA_API_KEY` is never exposed to client code.
+> - All inference and web search calls are strictly proxied through `server.ts`; `NVIDIA_API_KEY` and `TAVILY_API_KEY` are never exposed to client code.
 
 ### 2. Install Dependencies, Test & Build
 
@@ -58,10 +61,10 @@ The application runs on `http://localhost:3000`.
 All requests flow through one unified assistant pipeline (`POST /api/chat`) using the active conversation context, selected model, and SSE stream:
 
 - **Chat-First Workspace & Segmented Effort Control (`src/components/Sidebar.tsx`, `src/components/Navbar.tsx`, `src/components/ChatComposer.tsx`, `src/components/EffortSlider.tsx`, `src/components/ChatWorkspace.tsx`)**: Distraction-free interface with dark (`#141416` / `#1D1F22`) and warm-paper light (`#FAF9F6` / `#FFFFFF`) palettes, warm gold (`#F5B82E`) accents, collapsible `250px` sidebar with date-grouped history and pinned library, quiet `56px` header bar, centered `800px` composer with Attachment, Web Search, interactive 4-stop segmented `EffortSlider` (`Low`, `Balanced`, `High`, `Max`), Voice dictation, and conditional header Share/Show Work controls.
-- **Curated NVIDIA NIM Model Catalog & Diagnostics (`src/lib/models/catalog.ts`, `src/lib/models/presentation.ts`, `src/components/ModelSelector.tsx`, `src/components/ModelInfoPopover.tsx`)**: 12 curated models across NVIDIA, MiniMax, Z.ai, Moonshot AI, Mistral AI, Poolside, and Google with searchable/filterable selection, restrained semantic tier and availability badges, hover/touch specification popover with one-click ID copy, honest publisher attribution, model-aware effort parameter calculation (`getEffectiveRequestParams`), `/v1/models` catalog verification, 15-second SSE first-event inference diagnostics (`POST /api/models/test`), and individual model retry (`POST /api/models/probe`).
+- **Curated NVIDIA NIM Model Catalog & Diagnostics (`src/lib/models/catalog.ts`, `src/lib/models/presentation.ts`, `src/components/ModelSelector.tsx`, `src/components/ModelInfoPopover.tsx`)**: 9 live-verified models across NVIDIA, Z.ai, MiniMax, Poolside, and Thinking Machines (`nvidia/nemotron-3.5-lightning-30b-a3b`, `nvidia/nemotron-3.5-bolt-e4b`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `thinkingmachines/inkling-2-mini`, `z-ai/glm-5.3-flash`, `minimaxai/minimax-m3.1-flash`, `poolside/laguna-xs-2.1`, `nvidia/nemotron-3.5-super-vl-120b-a12b`, `nvidia/nemotron-3-ultra-550b-a55b`) with searchable/filterable selection, restrained semantic tier and availability badges, hover/touch specification popover, honest publisher attribution, model-aware effort parameters, `/v1/models` catalog verification, 15-second SSE diagnostics (`POST /api/models/test`), and single-model retry (`POST /api/models/probe`).
 - **8 Unified Capabilities (`src/assistant/capabilities.ts`)**: General assistance, Coding & debugging, Web research, Writing & editing, Explanation & learning, Notes & information organization, Calculations & interactive tools, and Uploaded file analysis.
-- **Typed Backend Tool Registry (`src/server/tools.ts`)**:
-  - `web_search`: DuckDuckGo HTML + Wikipedia OpenSearch grounding (`src/server/search.ts`) with HTML entity decoding, URL deduplication, provider diagnostics, and strict inline citation rules.
+- **Native Web Search & Typed Backend Tool Registry (`src/server/nvidiaWebLoop.ts`, `src/server/search.ts`, `src/server/tools.ts`)**:
+  - `web` (Tavily Search API): When the composer **Search** toggle is enabled, Brahmāstra exposes the `web` tool to tool-capable NVIDIA NIM models (`tool_choice: 'auto'`), executes validated `POST https://api.tavily.com/search` requests (`search_depth: 'basic'`, `topic: 'general'`, `max_results: 5`, `include_answer: false`, `include_raw_content: false`) up to 3 unique queries per turn (with query deduplication, protocol/host validation, error classification, and bounded direct Tavily grounding fallback for non-tool-calling models), returns structured untrusted results to the same selected NVIDIA model, streams live `search_status` / `search_results` SSE events, and renders clickable source citations beneath the final answer. When Web Search is off, no `web` tool or Tavily call is performed.
   - `safe_calculator`: Deterministic arithmetic evaluation powered by `evaluateSafeFormula` (`src/lib/safeFormula.ts`) without `eval()`.
   - `inspect_uploaded_files`: Real client + server UTF-8 validation and structural profiling (`src/lib/fileUpload.ts`) for `.txt`, `.md`, `.json`, `.csv`, `.html`, `.css`, `.js`, `.jsx`, `.ts`, `.tsx`, and `.py` files (up to 200 KB per file, 5 files per message).
 - **Smart Context Window (`src/assistant/context.ts`)**: Preserves the initial conversation anchor, a compact digest of compressed middle turns, and uploaded file context across follow-up messages.
@@ -89,9 +92,9 @@ npm test
 ```
 
 Tests verify:
-- Curated 12-model catalog integrity, publisher attribution, effort parameters, `/v1/models` sync, and honest cold-start `unverified` state
+- Curated 9-model live-verified catalog integrity, publisher attribution, effort parameters, `/v1/models` sync, and honest cold-start `unverified` state
 - Capability routing across all 8 modes without unintended web search on coding/explanation prompts
-- Upgraded web search entity decoding, exclusion rules, and structure
+- Native Tavily web search & NVIDIA tool-calling loop (toggle OFF suppression, model no-search choice, `POST https://api.tavily.com/search` defaults, 3-call turn cap & query deduplication, empty results, non-tool-calling fallback, argument & URL validation, `401`/`429`/quota/timeout error handling, and beneath-answer citations)
 - Real file validation/rejection (supported extensions, PDF/binary/oversize rejection)
 - Tool registry execution (`safe_calculator`, `inspect_uploaded_files`)
 - Smart context compression and multi-turn attachment retention
