@@ -10,7 +10,14 @@ import {
   testAllModels,
   getIsTesting,
   getDiagnosticsProgress,
+  syncCatalogAvailabilityFromEndpoint,
 } from '../src/server/modelTester.ts';
+import {
+  MODEL_CATALOG,
+  DEFAULT_MODEL_ID,
+  getEffectiveRequestParams,
+  getModelPublishers,
+} from '../src/lib/models/catalog.ts';
 import { ActivityEvent } from '../src/types/chat.ts';
 
 describe('Search Utility & Web Grounding Tests', () => {
@@ -51,48 +58,89 @@ describe('Search Utility & Web Grounding Tests', () => {
 });
 
 describe('Model Registry Integrity & Catalog Tests', () => {
-  it('validates registry matches NVIDIA_NIM_FREE_MODELS exactly (15 chat + 5 specialized)', () => {
-    assert.strictEqual(TARGET_MODELS.length, 20, 'TARGET_MODELS must have exactly 20 models');
+  it('validates registry matches curated 12-model MODEL_CATALOG with accurate publishers', () => {
+    assert.strictEqual(TARGET_MODELS.length, 12, 'TARGET_MODELS must contain the 12 curated models');
+    assert.strictEqual(MODEL_CATALOG.length, TARGET_MODELS.length);
+    assert.strictEqual(DEFAULT_MODEL_ID, 'nvidia/nemotron-3.5-lightning-30b-a3b');
 
-    // Verify all IDs are non-empty and unique
     const ids = TARGET_MODELS.map(m => m.id);
     const uniqueIds = new Set(ids);
     assert.strictEqual(uniqueIds.size, ids.length, 'All model identifiers must be strictly unique');
 
-    // Verify every chat model from NVIDIA_NIM_FREE_MODELS is in TARGET_MODELS
     for (const chatModelId of NVIDIA_NIM_FREE_MODELS.chat) {
       assert.ok(ids.includes(chatModelId), `Chat model ${chatModelId} must be in TARGET_MODELS`);
     }
 
-    // Verify every specialized model from NVIDIA_NIM_FREE_MODELS is in TARGET_MODELS
-    for (const specModelId of NVIDIA_NIM_FREE_MODELS.specialized) {
-      assert.ok(ids.includes(specModelId), `Specialized model ${specModelId} must be in TARGET_MODELS`);
+    // Verify accurate non-NVIDIA publisher attribution
+    const publishers = getModelPublishers();
+    for (const expectedPub of ['NVIDIA', 'MiniMax', 'Z.ai', 'Moonshot AI', 'Mistral AI', 'Poolside', 'Google']) {
+      assert.ok(publishers.includes(expectedPub), `Expected publisher ${expectedPub} in catalog`);
     }
+    const zaiModel = MODEL_CATALOG.find(m => m.modelId === 'z-ai/glm-5.3-flash');
+    assert.strictEqual(zaiModel?.publisher, 'Z.ai');
+    const minimaxModel = MODEL_CATALOG.find(m => m.modelId === 'minimaxai/minimax-m3.1-flash');
+    assert.strictEqual(minimaxModel?.publisher, 'MiniMax');
+    const kimiModel = MODEL_CATALOG.find(m => m.modelId === 'moonshotai/kimi-k3.1-pro');
+    assert.strictEqual(kimiModel?.publisher, 'Moonshot AI');
 
-    // Verify removed old models are purged
+    // Verify legacy, deprecated, or unverified IDs are absent from catalog
     const purgedModels = [
-      'mistralai/mixtral-8x22b-instruct',
-      'mistralai/mistral-large-2-instruct',
-      'mistralai/mistral-7b-instruct-v0.3',
-      'z-ai/glm-5.3-flash',
-      'z-ai/glm-5.3',
-      'meta/llama-3.1-405b-instruct',
-      'meta/llama-3.1-8b-instruct',
+      'meta/llama-3.3-70b-instruct',
+      'deepseek-ai/deepseek-v4.1-flash',
+      'deepseek-ai/deepseek-v4-flash',
+      'moonshotai/kimi-k2.6',
+      'z-ai/glm5.2',
+      'minimaxai/minimax-m2.7',
+      'nvidia/nemotron-3-embed-1b',
+      'openai/gpt-oss-20b',
     ];
     for (const purged of purgedModels) {
-      assert.strictEqual(ids.includes(purged), false, `Old model ${purged} must be removed from TARGET_MODELS`);
+      assert.strictEqual(ids.includes(purged), false, `Removed/unverified model ${purged} must not be in TARGET_MODELS`);
     }
   });
 
-  it('properly resolves canonical catalog aliases and deprecated model strings', () => {
-    assert.strictEqual(resolveModelEndpoint('deepseek-ai/deepseek-v4-flash'), 'deepseek-ai/deepseek-v4.1-flash');
-    assert.strictEqual(resolveModelEndpoint('moonshotai/kimi-k3'), 'moonshotai/kimi-k2.6');
+  it('properly resolves canonical catalog model IDs and bounded effort parameters', () => {
+    assert.strictEqual(resolveModelEndpoint(DEFAULT_MODEL_ID), 'nvidia/nemotron-3.5-lightning-30b-a3b');
+    assert.strictEqual(resolveModelEndpoint('moonshotai/kimi-k3.1-pro'), 'moonshotai/kimi-k3.1-pro');
+
+    const low = getEffectiveRequestParams(DEFAULT_MODEL_ID, 'low');
+    const max = getEffectiveRequestParams(DEFAULT_MODEL_ID, 'max');
+    assert.ok(low.temperature >= 0.1 && low.temperature < max.temperature);
+    assert.ok(max.max_tokens >= low.max_tokens);
   });
 
-  it('initializes model health cache with all registered models', () => {
+  it('initializes model health cache honestly as unverified before diagnostics run', () => {
     const health = getModelsHealth();
     assert.strictEqual(health.length, TARGET_MODELS.length);
-    assert.ok(health.every(h => h.id && h.name && h.status));
+    assert.ok(health.every(h => h.id && h.name && h.publisher && h.status === 'unverified'));
+  });
+
+  it('syncs catalog availability via /v1/models without falsely marking models online', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      return new Response(
+        JSON.stringify({
+          data: [
+            { id: 'nvidia/nemotron-3.5-lightning-30b-a3b' },
+            { id: 'z-ai/glm-5.3-flash' },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as any;
+
+    try {
+      const ok = await syncCatalogAvailabilityFromEndpoint('https://integrate.api.nvidia.com/v1');
+      assert.strictEqual(ok, true);
+      const health = getModelsHealth();
+      const nemotron = health.find(h => h.id === 'nvidia/nemotron-3.5-lightning-30b-a3b');
+      const gemma = health.find(h => h.id === 'google/gemma-3-4b-it');
+      assert.strictEqual(nemotron?.catalogVerified, true);
+      assert.strictEqual(nemotron?.status, 'unverified');
+      assert.strictEqual(gemma?.catalogVerified, false);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
 
@@ -787,8 +835,10 @@ describe('Milestone L2 — Assistant Capability Router, Tools, Files, Context & 
     assert.ok(blocked.retryAfterSec >= 1);
 
     // Model allowlist
-    assert.strictEqual(isSupportedModelId('meta/llama-3.3-70b-instruct'), true);
-    assert.strictEqual(isSupportedModelId('moonshotai/kimi-k3'), true);
+    assert.strictEqual(isSupportedModelId('nvidia/nemotron-3.5-lightning-30b-a3b'), true);
+    assert.strictEqual(isSupportedModelId('moonshotai/kimi-k3.1-pro'), true);
+    assert.strictEqual(isSupportedModelId('z-ai/glm-5.3-flash'), true);
+    assert.strictEqual(isSupportedModelId('meta/llama-3.3-70b-instruct'), false);
     assert.strictEqual(isSupportedModelId('evil/unknown-model'), false);
 
     // Hardened SVG sanitizer

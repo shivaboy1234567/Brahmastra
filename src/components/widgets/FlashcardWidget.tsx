@@ -16,6 +16,7 @@ import {
   WIDGET_BTN_SECONDARY,
   WIDGET_CARD_CLASS,
   WIDGET_FOOTER_CLASS,
+  WIDGET_INPUT_CLASS,
   WidgetEmptyState,
   WidgetHeader,
 } from './WidgetShell.tsx';
@@ -136,7 +137,7 @@ export const FlashcardWidget: React.FC<Props> = ({
                 setIsFlipped(false);
               }}
               aria-label="Filter flashcards"
-              className="px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-xs text-stone-700 dark:text-stone-200 outline-none"
+              className={WIDGET_INPUT_CLASS}
             >
               <option value="all">All ({counts.total})</option>
               <option value="review">Needs review ({counts.total - counts.learned})</option>
@@ -155,7 +156,7 @@ export const FlashcardWidget: React.FC<Props> = ({
       />
 
       {/* Mastery Bar */}
-      <div className="h-1.5 w-full bg-stone-100 dark:bg-stone-800">
+      <div className="h-1.5 w-full bg-stone-100 dark:bg-stone-800 overflow-hidden">
         <div
           className="h-full bg-emerald-500 transition-all duration-300"
           style={{ width: `${Math.round((counts.learned / Math.max(1, counts.total)) * 100)}%` }}
@@ -171,7 +172,7 @@ export const FlashcardWidget: React.FC<Props> = ({
         />
       ) : (
         <div className="p-4 space-y-3">
-          <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-stone-400">
+          <div className="flex items-center justify-between text-[11px] tabular-nums text-stone-500 dark:text-stone-400">
             <span>
               Card {safeIndex + 1} of {visibleDeck.length}
               {activeCard.category ? ` · ${activeCard.category}` : ''}
@@ -189,23 +190,26 @@ export const FlashcardWidget: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => setIsFlipped(prev => !prev)}
-            className="w-full min-h-[170px] p-6 rounded-2xl border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/40 hover:border-amber-400/80 transition-all flex flex-col items-center justify-center text-center gap-2 cursor-pointer"
+            className={`w-full min-h-[170px] p-6 rounded-2xl border transition-all flex flex-col items-center justify-center text-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+              isFlipped
+                ? 'bg-amber-50/50 dark:bg-amber-950/20 border-amber-400/70'
+                : 'bm-surface-subtle hover:border-amber-400/70'
+            }`}
           >
-            <span className="text-[10px] font-mono uppercase tracking-wider text-stone-400">
-              {isFlipped ? 'Answer / Back (click to flip)' : 'Prompt / Front (click to reveal)'}
+            <span className="text-[11px] uppercase tracking-wider text-stone-400 font-medium">
+              {isFlipped ? 'Answer · click to flip' : 'Prompt · click to reveal'}
             </span>
             <p className="text-sm font-medium text-stone-900 dark:text-stone-100 leading-relaxed max-w-lg">
               {isFlipped ? activeCard.back : activeCard.front}
             </p>
           </button>
 
-          {/* Optional Hint */}
           {!isFlipped && activeCard.hint && (
             <div className="flex items-center justify-between gap-2 text-xs">
               <button
                 type="button"
                 onClick={() => setShowHint(prev => !prev)}
-                className="inline-flex items-center gap-1 text-stone-500 hover:text-amber-600 cursor-pointer"
+                className="inline-flex items-center gap-1 text-stone-500 hover:text-amber-600 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
               >
                 <HelpCircle className="w-3.5 h-3.5" />
                 <span>{showHint ? 'Hide hint' : 'Show hint'}</span>
@@ -216,7 +220,6 @@ export const FlashcardWidget: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Review Controls */}
           <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
             <div className="flex items-center gap-1.5">
               <button
@@ -269,7 +272,7 @@ export const FlashcardWidget: React.FC<Props> = ({
       )}
 
       <div className={WIDGET_FOOTER_CLASS}>
-        <span className="text-[11px] font-mono tabular-nums text-stone-400">
+        <span className="text-[11px] tabular-nums text-stone-500 dark:text-stone-400">
           {counts.learned} learned · {counts.review} marked for review
         </span>
         <button

@@ -23,6 +23,12 @@ import {
 } from '../lib/chatStorage.ts';
 import { getAuthHeaders } from '../lib/firebase.ts';
 import {
+  DEFAULT_MODEL_ID,
+  getCatalogModel,
+  isCatalogModelId,
+  resolveCatalogModelId,
+} from '../lib/models/catalog.ts';
+import {
   Terminal,
   Sparkles,
   Key,
@@ -31,6 +37,7 @@ import {
   Network,
   Table as TableIcon,
   Code2,
+  X,
 } from 'lucide-react';
 import { WidgetCreatorModal } from './WidgetCreatorModal.tsx';
 import type { WidgetActionEvent } from '../lib/widgets/types.ts';
@@ -91,16 +98,16 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
   const { user } = useAuth();
   const userId = user?.uid || 'guest';
 
-  // Last model selected by user, or default
+  // Last valid catalog model selected by user, or verified DEFAULT_MODEL_ID
   const [selectedModel, setSelectedModel] = useState<string>(() => {
     try {
       const stored = localStorage.getItem(LAST_MODEL_STORAGE_KEY);
-      if (stored) {
-        return stored;
+      if (stored && isCatalogModelId(stored)) {
+        return resolveCatalogModelId(stored);
       }
-      return 'meta/llama-3.3-70b-instruct';
+      return DEFAULT_MODEL_ID;
     } catch {
-      return 'meta/llama-3.3-70b-instruct';
+      return DEFAULT_MODEL_ID;
     }
   });
 
@@ -139,7 +146,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const isPollingDiagnosticsRef = useRef(false);
 
-  // Persist selected model to localStorage whenever it changes
   useEffect(() => {
     try {
       localStorage.setItem(LAST_MODEL_STORAGE_KEY, selectedModel);
@@ -148,7 +154,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     }
   }, [selectedModel]);
 
-  // Persist Show Work preference to localStorage
   useEffect(() => {
     try {
       localStorage.setItem(SHOW_WORK_STORAGE_KEY, String(showWork));
@@ -157,14 +162,12 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     }
   }, [showWork]);
 
-  // Clean up polling ref on unmount
   useEffect(() => {
     return () => {
       isPollingDiagnosticsRef.current = false;
     };
   }, []);
 
-  // Persist sidebar collapsed state
   const handleToggleSidebarCollapse = () => {
     setIsSidebarCollapsed(prev => {
       const next = !prev;
@@ -177,7 +180,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     });
   };
 
-  // Load conversations on mount
   useEffect(() => {
     let mounted = true;
     async function load() {
@@ -196,7 +198,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     };
   }, [userId]);
 
-  // Fetch backend server status & models health
   useEffect(() => {
     let mounted = true;
 
@@ -218,9 +219,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
           if (Array.isArray(mData.models)) {
             setModelsHealth(mData.models);
 
-            // Accurate Model Fallback:
-            // Do NOT switch models just because of temporary timeout, checking state, server error, or rate limits.
-            // Only apply fallback when the model has confirmed terminal unavailability ('retired', 'not_found', 'offline').
+            // Only switch away from selectedModel on confirmed terminal statuses; never treat 'unverified' as failed.
             const current = mData.models.find(m => m.id === selectedModel);
             const terminalUnavailableStatuses = ['retired', 'not_found', 'offline'];
 
@@ -230,7 +229,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
                 .sort((a, b) => (a.latencyMs || 9999) - (b.latencyMs || 9999));
 
               if (verifiedOnline.length > 0) {
-                console.log(`[SmartFallback] Model ${selectedModel} is confirmed unavailable (${current.status}: ${current.error || 'EOL'}). Switching to verified online model: ${verifiedOnline[0].id}`);
                 setSelectedModel(verifiedOnline[0].id);
               }
             }
@@ -250,7 +248,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     };
   }, [selectedModel]);
 
-  // Re-check models on demand with robust polling and overall deadline
   const handleRecheckModels = async () => {
     if (isPollingDiagnosticsRef.current) return;
 
@@ -268,7 +265,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
         return;
       }
 
-      // Poll dynamically while backend is legitimately testing (up to 45 polls * 2s = 90s)
       const maxPolls = 45;
       for (let i = 0; i < maxPolls; i++) {
         if (!isPollingDiagnosticsRef.current) break;
@@ -283,7 +279,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
           if (Array.isArray(data.models)) {
             setModelsHealth(data.models);
           }
-          // Backend finished testing
           if (data.isTesting === false) {
             break;
           }
@@ -298,6 +293,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
   };
 
   const activeModelHealth = modelsHealth.find(m => m.id === selectedModel);
+  const selectedModelMeta = getCatalogModel(selectedModel);
   const onlineModels = modelsHealth
     .filter(m => m.status === 'online')
     .sort((a, b) => (a.latencyMs || 9999) - (b.latencyMs || 9999));
@@ -305,14 +301,12 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
 
   const activeConversation = conversations.find(c => c.id === activeConversationId);
 
-  // Auto-scroll when messages update
   useEffect(() => {
     if (activeConversation?.messages && activeConversation.messages.length > 0) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
   }, [activeConversation?.messages, isGenerating]);
 
-  // Create a brand new conversation
   const handleNewChat = () => {
     if (isGenerating) {
       abortControllerRef.current?.abort();
@@ -324,7 +318,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     setInitialPrompt('');
   };
 
-  // Select existing conversation
   const handleSelectConversation = (id: string) => {
     if (isGenerating) {
       abortControllerRef.current?.abort();
@@ -339,7 +332,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     setSearchStatus(null);
   };
 
-  // Delete conversation
   const handleDeleteConversation = async (id: string) => {
     await deleteUserConversation(userId, id);
     const remaining = conversations.filter(c => c.id !== id);
@@ -354,7 +346,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     }
   };
 
-  // Rename conversation
   const handleRenameConversation = async (id: string, newTitle: string) => {
     const updated = conversations.map(c => {
       if (c.id === id) {
@@ -367,7 +358,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     setConversations(updated);
   };
 
-  // Pin/Unpin conversation
   const handleTogglePinConversation = async (id: string) => {
     const updated = conversations.map(c => {
       if (c.id === id) {
@@ -380,7 +370,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     setConversations(updated);
   };
 
-  // Effort change
   const handleEffortChange = (newEffort: EffortLevel) => {
     setEffort(newEffort);
     if (activeConversation) {
@@ -390,7 +379,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     }
   };
 
-  // Core stream executor with first-token connection timeout & per-token chunk watchdog
   const executeChatStream = async (
     targetConv: Conversation,
     webSearch: boolean,
@@ -404,7 +392,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     let thinkingEndTime: number | null = null;
     let serverTotalDurationMs: number | null = null;
 
-    // Placeholder assistant message
     const assistantMessageId = `msg_${streamStartTime}_a`;
     const placeholderAssistant: ChatMessage = {
       id: assistantMessageId,
@@ -427,7 +414,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
-    // Filter out invalid, empty, or error messages while preserving attachment context
     const sanitizedHistory = targetConv.messages
       .filter(
         m =>
@@ -442,12 +428,10 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
         ...(m.attachments && m.attachments.length > 0 ? { attachments: m.attachments } : {}),
       }));
 
-    // Client-side first-token timeout: 45 seconds to establish connection and receive headers
     let firstTokenTimeout: NodeJS.Timeout | null = setTimeout(() => {
       controller.abort(new Error('Connection timed out waiting for NVIDIA model response (>45s).'));
     }, 45000);
 
-    // Watchdog for subsequent streaming chunks: resets on every token
     let streamWatchdog: NodeJS.Timeout | null = null;
     const resetStreamWatchdog = () => {
       if (streamWatchdog) clearTimeout(streamWatchdog);
@@ -475,7 +459,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
         signal: controller.signal,
       });
 
-      // Clear initial connection timeout once headers arrive
       if (firstTokenTimeout) {
         clearTimeout(firstTokenTimeout);
         firstTokenTimeout = null;
@@ -500,7 +483,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
         const { done, value } = await reader.read();
         if (done) break;
 
-        // Reset watchdog whenever new bytes arrive
         resetStreamWatchdog();
 
         streamBuffer += decoder.decode(value, { stream: true });
@@ -577,7 +559,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
               if (chunkData.content) {
                 accumulatedContent += chunkData.content;
 
-                // Track thinking tags timing
                 if (!thinkingStartTime && (accumulatedContent.includes('<think>') || accumulatedContent.includes('<thought>'))) {
                   thinkingStartTime = Date.now();
                 }
@@ -634,7 +615,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
         }
       }
 
-      // Persist finalized conversation in UI state with accurate duration metrics
       const finalStreamEndTime = Date.now();
       const finalTotalDurationMs = serverTotalDurationMs || Math.max(1, finalStreamEndTime - streamStartTime);
       const finalThinkingDurationMs = thinkingStartTime
@@ -661,7 +641,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
 
       setConversations(prev => prev.map(c => (c.id === finalConversation.id ? finalConversation : c)));
 
-      // Persist to storage safely (DB errors never destroy completed UI message)
       try {
         await persistConversation(userId, finalConversation);
       } catch (storageErr) {
@@ -674,7 +653,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
 
       const failElapsedMs = Math.max(1, Date.now() - streamStartTime);
 
-      // Finalize any running activities on error or user abortion so spinners stop cleanly
       const finalizedActivities = (messageActivities || []).map(a =>
         a.status === 'running' || a.status === 'pending'
           ? {
@@ -688,7 +666,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
       );
 
       if (controller.signal.aborted && !controller.signal.reason) {
-        console.log('Generation stopped by user.');
         setConversations(prev =>
           prev.map(c => {
             if (c.id !== targetConv.id) return c;
@@ -711,7 +688,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
       console.error('Chat error:', errorMessage);
       setApiError(errorMessage);
 
-      // Mark error on assistant message only if network/stream failed
       setConversations(prev =>
         prev.map(c => {
           if (c.id !== targetConv.id) return c;
@@ -739,7 +715,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     }
   };
 
-  // Send message
   const handleSendMessage = async (
     text: string,
     webSearch: boolean,
@@ -783,7 +758,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     await executeChatStream(targetConv, webSearch, attachments);
   };
 
-  // Stop generation
   const handleStopGeneration = () => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
@@ -792,7 +766,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     }
   };
 
-  // Regenerate last response cleanly preserving webSearch and attachments from last user turn
   const handleRegenerate = async () => {
     if (!activeConversation || activeConversation.messages.length === 0 || isGenerating) return;
 
@@ -822,10 +795,11 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
   };
 
   const isEmptyConversation = !activeConversation || activeConversation.messages.length === 0;
+  const activeModelDisplayName = selectedModelMeta?.displayName || selectedModel.split('/')[1] || selectedModel;
 
   return (
-    <div className="flex h-screen h-[100dvh] max-h-[100dvh] overflow-hidden bg-[#FBFBFA] dark:bg-[#181816] text-stone-900 dark:text-stone-100 font-sans w-full">
-      {/* Sidebar with Rail and grouped time history */}
+    <div className="flex h-screen h-[100dvh] max-h-[100dvh] overflow-hidden bm-canvas text-stone-900 dark:text-stone-100 font-sans w-full">
+      {/* Sidebar */}
       <Sidebar
         conversations={conversations}
         activeConversationId={activeConversationId}
@@ -844,9 +818,8 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
         onToggleShowWork={() => setShowWork(prev => !prev)}
       />
 
-      {/* Main chat viewport */}
-      <div className="flex-1 flex flex-col h-full overflow-hidden relative min-w-0">
-        {/* Top bar (56px) with quiet chrome */}
+      {/* Main chat viewport with min-h-0 so bottom composer never clips or overlaps long scroll threads */}
+      <div className="flex-1 flex flex-col h-full min-h-0 overflow-hidden relative min-w-0">
         <Navbar
           isDark={isDark}
           onToggleDark={onToggleDark}
@@ -871,30 +844,35 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
         />
 
         {/* Offline / Unavailable model helper banner */}
-        {activeModelHealth && (activeModelHealth.status === 'offline' || activeModelHealth.status === 'retired' || activeModelHealth.status === 'not_found' || activeModelHealth.status === 'unauthorized') && topOnlineModel && (
-          <div className="bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200/80 dark:border-amber-800/60 px-4 py-2 flex items-center justify-between text-xs text-amber-900 dark:text-amber-200 shrink-0">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
-              <span>
-                <strong>{selectedModel.split('/')[1] || selectedModel}</strong> is {activeModelHealth.error || 'unavailable'}.
-              </span>
+        {activeModelHealth &&
+          (activeModelHealth.status === 'offline' ||
+            activeModelHealth.status === 'retired' ||
+            activeModelHealth.status === 'not_found' ||
+            activeModelHealth.status === 'unauthorized') &&
+          topOnlineModel && (
+            <div className="bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200/80 dark:border-amber-800/60 px-4 py-2 flex items-center justify-between text-xs text-amber-900 dark:text-amber-200 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                <span className="truncate">
+                  <strong>{activeModelDisplayName}</strong> is {activeModelHealth.error || 'unavailable'}.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedModel(topOnlineModel.id)}
+                className="font-semibold underline ml-2 shrink-0 hover:text-amber-700 dark:hover:text-amber-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
+              >
+                Switch to {topOnlineModel.name} ({topOnlineModel.latencyMs}ms) →
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setSelectedModel(topOnlineModel.id)}
-              className="font-semibold underline ml-2 shrink-0 hover:text-amber-700 dark:hover:text-amber-100 cursor-pointer"
-            >
-              Switch to {topOnlineModel.name} ({topOnlineModel.latencyMs}ms) →
-            </button>
-          </div>
-        )}
+          )}
 
-        {/* Temporary rate-limit notice banner (informative, does not force model swap) */}
+        {/* Temporary rate-limit notice banner */}
         {activeModelHealth?.status === 'rate_limited' && (
           <div className="bg-amber-50/80 dark:bg-amber-950/30 border-b border-amber-200/60 dark:border-amber-800/40 px-4 py-1.5 flex items-center justify-between text-xs text-amber-900 dark:text-amber-200 shrink-0">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
-              <span>
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <span className="truncate">
                 <strong>Rate limit notice:</strong> {activeModelHealth.error}. Responses might take slightly longer.
               </span>
             </div>
@@ -902,7 +880,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
               <button
                 type="button"
                 onClick={() => setSelectedModel(topOnlineModel.id)}
-                className="font-medium underline ml-2 shrink-0 hover:text-amber-700 dark:hover:text-amber-100 cursor-pointer"
+                className="font-medium underline ml-2 shrink-0 hover:text-amber-700 dark:hover:text-amber-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
               >
                 Switch to {topOnlineModel.name} →
               </button>
@@ -913,10 +891,10 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
         {/* Missing API Key warning banner */}
         {serverHealth && !serverHealth.hasApiKey && (
           <div className="bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200/80 dark:border-amber-800/60 px-4 py-2 flex items-center justify-between text-xs text-amber-900 dark:text-amber-200 shrink-0">
-            <div className="flex items-center gap-2">
-              <Key className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-              <span>
-                <strong>NVIDIA_API_KEY required:</strong> Add key to .env or environment secrets to generate real answers from NVIDIA NIM.
+            <div className="flex items-center gap-2 min-w-0">
+              <Key className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span className="truncate">
+                <strong>NVIDIA_API_KEY required:</strong> Add key to <code className="font-mono">.env</code> or server secrets to enable live inference.
               </span>
             </div>
             <a
@@ -933,37 +911,40 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
         {/* Global API error notification */}
         {apiError && (
           <div className="bg-rose-50 dark:bg-rose-950/40 border-b border-rose-200/80 dark:border-rose-800/60 px-4 py-2 flex items-center justify-between text-xs text-rose-800 dark:text-rose-200 shrink-0">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-              <span>{apiError}</span>
+              <span className="truncate">{apiError}</span>
             </div>
             <button
               type="button"
               onClick={() => setApiError(null)}
-              className="text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 p-1 cursor-pointer"
+              aria-label="Dismiss error"
+              className="text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 p-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
             >
-              ✕
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
 
         {/* Content area: Centered empty state or Active message thread */}
-        <div className="flex-1 overflow-y-auto smooth-scroll">
+        <div className="flex-1 min-h-0 overflow-y-auto smooth-scroll scroll-pb-32">
           {isEmptyConversation ? (
-            /* ChatGPT-Inspired Centered Empty State */
-            <div className="min-h-full flex flex-col items-center justify-center px-3.5 py-4 sm:p-6 text-center max-w-3xl mx-auto">
-              {/* Logo Mark: Small yellow dot / sun above the greeting */}
-              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-amber-400/20 border border-amber-400/40 flex items-center justify-center mb-3 sm:mb-5 shadow-xs">
-                <span className="w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full bg-amber-400 shadow-sm" />
+            <div className="min-h-full flex flex-col items-center justify-center px-3.5 py-6 sm:p-8 text-center max-w-3xl mx-auto">
+              <div className="w-9 h-9 rounded-full bg-amber-400/20 border border-amber-400/40 flex items-center justify-center mb-4 shadow-2xs">
+                <span className="w-3.5 h-3.5 rounded-full bg-amber-400" />
               </div>
 
-              {/* Headline */}
-              <h1 className="text-xl sm:text-3xl font-medium tracking-tight text-stone-900 dark:text-stone-100 mb-3 sm:mb-6">
+              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-stone-900 dark:text-stone-100 mb-2">
                 What can I help with?
               </h1>
+              <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mb-5 sm:mb-7">
+                {selectedModelMeta
+                  ? `${selectedModelMeta.displayName} · ${selectedModelMeta.publisher}`
+                  : activeModelDisplayName}
+              </p>
 
-              {/* Mobile-Friendly Compact Starter Chips (Horizontal on mobile, clean cards on sm+) */}
-              <div className="w-full max-w-2xl mb-3 sm:mb-6">
+              {/* Starter Prompts */}
+              <div className="w-full max-w-2xl mb-4 sm:mb-6">
                 {/* Mobile horizontal strip */}
                 <div className="flex sm:hidden items-center gap-1.5 overflow-x-auto no-scrollbar py-1 px-1 justify-start">
                   {STARTER_PROMPTS.map((card, i) => {
@@ -973,7 +954,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
                         key={i}
                         type="button"
                         onClick={() => handleSendMessage(card.prompt, false)}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-[#20201e] border border-stone-200/80 dark:border-stone-800 text-stone-700 dark:text-stone-300 text-xs font-medium shrink-0 active:scale-95 shadow-2xs"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bm-card text-stone-700 dark:text-stone-300 text-xs font-medium shrink-0 active:scale-95 shadow-2xs"
                       >
                         <Icon className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                         <span>{card.title.split('–')[0].trim()}</span>
@@ -984,7 +965,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
 
                 {/* Desktop interactive capabilities grid */}
                 <div className="hidden sm:block">
-                  <div className="flex items-center justify-between mb-2.5 px-1">
+                  <div className="flex items-center justify-between mb-2.5 px-0.5">
                     <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
                       Interactive Widgets
                     </span>
@@ -992,14 +973,14 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
                     <button
                       type="button"
                       onClick={() => setIsWidgetCreatorOpen(true)}
-                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-400 text-stone-950 hover:bg-amber-300 active:scale-95 transition-all shadow-2xs cursor-pointer"
+                      className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-amber-400 text-stone-950 hover:bg-amber-300 active:scale-98 transition-all shadow-2xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                     >
                       <Sparkles className="w-3.5 h-3.5" />
                       <span>Widget Studio</span>
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 sm:gap-2.5 text-left">
+                  <div className="grid grid-cols-2 gap-2.5 text-left">
                     {STARTER_PROMPTS.map((card, i) => {
                       const Icon = card.icon;
                       return (
@@ -1007,11 +988,11 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
                           key={i}
                           type="button"
                           onClick={() => handleSendMessage(card.prompt, false)}
-                          className="p-3 rounded-xl bg-white dark:bg-[#20201e] border border-stone-200/80 dark:border-stone-800 hover:border-amber-400/80 dark:hover:border-amber-400/60 active:scale-98 transition-all text-left group shadow-xs cursor-pointer hover:shadow-sm"
+                          className="p-3.5 rounded-2xl bm-card hover:border-amber-400/80 dark:hover:border-amber-400/60 active:scale-99 transition-all text-left group shadow-2xs cursor-pointer hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                         >
                           <div className="flex items-center gap-2 mb-1">
                             <Icon className="w-4 h-4 text-stone-400 group-hover:text-amber-500 transition-colors shrink-0" />
-                            <span className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+                            <span className="text-xs font-semibold text-stone-900 dark:text-stone-100 truncate">
                               {card.title}
                             </span>
                           </div>
@@ -1025,7 +1006,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
                 </div>
               </div>
 
-              {/* Centered Composer directly below suggestion cards */}
+              {/* Centered Composer */}
               <div className="w-full">
                 <ChatComposer
                   onSendMessage={handleSendMessage}
@@ -1041,8 +1022,8 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
               </div>
             </div>
           ) : (
-            /* Active Message Thread */
-            <div className="pb-4">
+            /* Active Message Thread with generous bottom clearance above composer */
+            <div className="pt-2 pb-10 sm:pb-14">
               {activeConversation.messages.map((msg, index) => {
                 const isLastAssistant =
                   msg.role === 'assistant' &&
@@ -1066,14 +1047,14 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
                   />
                 );
               })}
-              <div ref={messagesEndRef} />
+              <div ref={messagesEndRef} className="h-2" />
             </div>
           )}
         </div>
 
         {/* Pinned Bottom Composer when inside an active conversation */}
         {!isEmptyConversation && (
-          <div className="shrink-0 bg-transparent">
+          <div className="shrink-0 bg-gradient-to-t from-[#FBFBFA] via-[#FBFBFA]/95 to-transparent dark:from-[#161614] dark:via-[#161614]/95 pt-1">
             <ChatComposer
               onSendMessage={handleSendMessage}
               onStopGeneration={handleStopGeneration}
@@ -1087,7 +1068,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
           </div>
         )}
 
-        {/* Interactive Widget Creator Modal */}
         <WidgetCreatorModal
           isOpen={isWidgetCreatorOpen}
           onClose={() => setIsWidgetCreatorOpen(false)}

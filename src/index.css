@@ -4,12 +4,36 @@
 @layer base {
   :root {
     --paper-canvas: #FBFBFA;
+    --surface-sidebar: #F5F4F1;
+    --surface-card: #FFFFFF;
+    --surface-subtle: #F3F2EE;
+    --surface-popover: #FFFFFF;
+    --border-hairline: rgba(28, 25, 23, 0.09);
+    --border-strong: rgba(28, 25, 23, 0.16);
     --ink-primary: #1C1917;
+    --ink-secondary: #57534E;
+    --ink-muted: #78716C;
+    --accent-gold: #FACC15;
+    --accent-gold-bright: #FDE047;
+    --accent-gold-text: #854D0E;
+    --radius-card: 1rem;
+    --radius-control: 0.75rem;
   }
 
   .dark {
     --paper-canvas: #141416;
+    --surface-sidebar: #111113;
+    --surface-card: #1B1B1F;
+    --surface-subtle: #232328;
+    --surface-popover: #1D1D22;
+    --border-hairline: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
     --ink-primary: #F5F5F4;
+    --ink-secondary: #D6D3D1;
+    --ink-muted: #A8A29E;
+    --accent-gold: #FACC15;
+    --accent-gold-bright: #FDE047;
+    --accent-gold-text: #FDE047;
   }
 
   body {
@@ -21,8 +45,48 @@
   }
 
   code, pre, .font-mono {
-    font-family: 'JetBrains Mono', monospace;
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   }
+
+  h1, h2 {
+    text-wrap: balance;
+  }
+
+  :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid #F59E0B;
+    outline-offset: 2px;
+  }
+}
+
+/* Shared Semantic Surface Tokens */
+.bm-canvas {
+  background-color: var(--paper-canvas);
+  color: var(--ink-primary);
+}
+
+.bm-sidebar {
+  background-color: var(--surface-sidebar);
+  border-color: var(--border-hairline);
+}
+
+.bm-card {
+  background-color: var(--surface-card);
+  border-color: var(--border-hairline);
+}
+
+.bm-surface-subtle {
+  background-color: var(--surface-subtle);
+  border-color: var(--border-hairline);
+}
+
+.bm-popover {
+  background-color: var(--surface-popover);
+  border-color: var(--border-strong);
+}
+
+/* Tabular figure discipline */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Mobile Safe Area utilities */
@@ -39,7 +103,7 @@
   -webkit-overflow-scrolling: touch;
 }
 
-/* Hide scrollbar on mobile horizontal carousels while keeping scrollability */
+/* Hide scrollbar on horizontal strips while keeping scrollability */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -52,7 +116,7 @@
 @keyframes messageAppear {
   0% {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(8px);
   }
   100% {
     opacity: 1;
@@ -61,16 +125,19 @@
 }
 
 .animate-message-appear {
-  animation: messageAppear 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: messageAppear 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-message-appear {
     animation: none;
   }
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+  }
 }
 
-/* Marker yellow highlighter highlight */
+/* Marker yellow highlighter selection */
 ::selection {
   background-color: #FDE047;
   color: #1C1917;
@@ -85,9 +152,9 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(120, 113, 108, 0.2);
+  background: rgba(120, 113, 108, 0.22);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(120, 113, 108, 0.4);
+  background: rgba(120, 113, 108, 0.42);
 }

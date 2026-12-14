@@ -114,7 +114,7 @@ export const SvgWidget: React.FC<Props> = ({ widget }) => {
       />
 
       <div
-        className="p-4 bg-white dark:bg-stone-950/60 overflow-hidden flex items-center justify-center min-h-[220px] cursor-grab active:cursor-grabbing select-none"
+        className="p-4 rounded-b-2xl bg-white dark:bg-stone-950/70 overflow-hidden flex items-center justify-center min-h-[220px] cursor-grab active:cursor-grabbing select-none"
         onPointerDown={e => setDragOrigin({ x: e.clientX - pan.x, y: e.clientY - pan.y })}
         onPointerMove={e => {
           if (!dragOrigin) return;

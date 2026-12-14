@@ -82,10 +82,13 @@ export interface Conversation {
 export interface ModelOption {
   id: string;
   name: string;
+  publisher?: string;
+  tier?: 'fast' | 'balanced' | 'advanced';
   category?: 'chat' | 'specialized';
 }
 
 export type ModelHealthStatus =
+  | 'unverified'
   | 'online'
   | 'offline'
   | 'checking'
@@ -100,8 +103,11 @@ export type ModelHealthStatus =
 export interface ModelStatus {
   id: string;
   name: string;
+  publisher?: string;
+  tier?: 'fast' | 'balanced' | 'advanced';
   category?: 'chat' | 'specialized';
   status: ModelHealthStatus;
+  catalogVerified?: boolean;
   latencyMs?: number;
   error?: string;
   lastChecked?: number;
@@ -135,4 +141,3 @@ export interface ServerHealth {
   provider: string;
   availableModels?: ModelOption[];
 }
-

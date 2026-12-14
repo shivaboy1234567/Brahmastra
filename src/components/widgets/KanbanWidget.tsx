@@ -20,6 +20,7 @@ import {
   WIDGET_BTN_SECONDARY,
   WIDGET_CARD_CLASS,
   WIDGET_FOOTER_CLASS,
+  WIDGET_INPUT_CLASS,
   WidgetEmptyState,
   WidgetHeader,
 } from './WidgetShell.tsx';
@@ -49,6 +50,7 @@ export const KanbanWidget: React.FC<Props> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
   const [draggingCardId, setDraggingCardId] = useState<string | null>(null);
+  const [dragOverColId, setDragOverColId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!widget.persistState) return;
@@ -95,6 +97,12 @@ export const KanbanWidget: React.FC<Props> = ({
   const lastColId = widget.columns[widget.columns.length - 1]?.id;
   const doneCount = lastColId ? cards.filter(c => c.columnId === lastColId).length : 0;
 
+  const priorityTone = (priority: ChecklistPriority) => {
+    if (priority === 'high') return 'text-rose-600 dark:text-rose-400';
+    if (priority === 'low') return 'text-stone-400 dark:text-stone-500';
+    return 'text-amber-600 dark:text-amber-400';
+  };
+
   if (widget.columns.length === 0) {
     return (
       <div className={WIDGET_CARD_CLASS}>
@@ -129,7 +137,7 @@ export const KanbanWidget: React.FC<Props> = ({
       {/* Add Card Bar */}
       <form
         onSubmit={addCard}
-        className="px-4 py-2.5 border-b border-stone-100 dark:border-stone-800/70 flex flex-wrap items-center gap-2 bg-stone-50/40 dark:bg-stone-900/40"
+        className="px-4 py-2.5 border-b border-[var(--border-hairline)] flex flex-wrap items-center gap-2 bg-stone-50/40 dark:bg-stone-900/40"
       >
         <input
           type="text"
@@ -137,13 +145,13 @@ export const KanbanWidget: React.FC<Props> = ({
           onChange={e => setNewTitle(e.target.value)}
           placeholder="Add card title…"
           aria-label="New kanban card title"
-          className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-xs text-stone-900 dark:text-stone-100 outline-none focus:border-amber-400"
+          className={`${WIDGET_INPUT_CLASS} flex-1 min-w-[160px]`}
         />
         <select
           value={newColId}
           onChange={e => setNewColId(e.target.value)}
           aria-label="Target column"
-          className="px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-xs text-stone-700 dark:text-stone-200 outline-none"
+          className={WIDGET_INPUT_CLASS}
         >
           {widget.columns.map(col => (
             <option key={col.id} value={col.id}>
@@ -155,7 +163,7 @@ export const KanbanWidget: React.FC<Props> = ({
           value={newPriority}
           onChange={e => setNewPriority(e.target.value as ChecklistPriority)}
           aria-label="Card priority"
-          className="px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-xs text-stone-700 dark:text-stone-200 outline-none"
+          className={WIDGET_INPUT_CLASS}
         >
           <option value="high">High</option>
           <option value="medium">Medium</option>
@@ -175,23 +183,33 @@ export const KanbanWidget: React.FC<Props> = ({
         >
           {widget.columns.map((col, colIdx) => {
             const colCards = cards.filter(c => c.columnId === col.id);
+            const isDropTarget = dragOverColId === col.id;
             return (
               <div
                 key={col.id}
-                onDragOver={e => e.preventDefault()}
+                onDragOver={e => {
+                  e.preventDefault();
+                  setDragOverColId(col.id);
+                }}
+                onDragLeave={() => setDragOverColId(null)}
                 onDrop={() => {
                   if (draggingCardId) {
                     moveCardToColumn(draggingCardId, col.id);
                     setDraggingCardId(null);
                   }
+                  setDragOverColId(null);
                 }}
-                className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/30 p-2.5 flex flex-col gap-2 min-h-[160px]"
+                className={`rounded-xl border p-2.5 flex flex-col gap-2 min-h-[160px] transition-colors ${
+                  isDropTarget
+                    ? 'border-amber-400 bg-amber-50/40 dark:bg-amber-950/20'
+                    : 'border-[var(--border-hairline)] bg-stone-50/70 dark:bg-stone-800/30'
+                }`}
               >
-                <div className="flex items-center justify-between px-1 pb-1 border-b border-stone-200/60 dark:border-stone-700/60">
+                <div className="flex items-center justify-between px-1 pb-1 border-b border-[var(--border-hairline)]">
                   <span className="text-xs font-semibold text-stone-800 dark:text-stone-100 truncate">
                     {col.title}
                   </span>
-                  <span className="text-[11px] font-mono tabular-nums text-stone-400">
+                  <span className="text-[11px] tabular-nums text-stone-400">
                     {colCards.length}
                   </span>
                 </div>
@@ -204,8 +222,11 @@ export const KanbanWidget: React.FC<Props> = ({
                       key={card.id}
                       draggable
                       onDragStart={() => setDraggingCardId(card.id)}
-                      onDragEnd={() => setDraggingCardId(null)}
-                      className="p-2.5 rounded-lg bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-700/80 shadow-2xs space-y-1.5 group"
+                      onDragEnd={() => {
+                        setDraggingCardId(null);
+                        setDragOverColId(null);
+                      }}
+                      className="p-2.5 rounded-lg bm-card shadow-2xs space-y-1.5 group cursor-grab active:cursor-grabbing"
                     >
                       {editingId === card.id ? (
                         <input
@@ -233,9 +254,16 @@ export const KanbanWidget: React.FC<Props> = ({
                       )}
 
                       <div className="flex items-center justify-between gap-1 pt-1">
-                        <span className="text-[10px] font-mono capitalize text-stone-400">
-                          {card.priority}
-                          {card.tag ? ` · ${card.tag}` : ''}
+                        <span className="inline-flex items-center gap-1 text-[11px]">
+                          <span className={`font-medium capitalize ${priorityTone(card.priority)}`}>
+                            {card.priority}
+                          </span>
+                          {card.tag && (
+                            <>
+                              <span className="text-stone-300 dark:text-stone-700">·</span>
+                              <span className="text-stone-500 dark:text-stone-400">{card.tag}</span>
+                            </>
+                          )}
                         </span>
                         <div className="flex items-center gap-0.5">
                           <button
@@ -244,7 +272,7 @@ export const KanbanWidget: React.FC<Props> = ({
                             onClick={() => moveCardToColumn(card.id, widget.columns[colIdx - 1].id)}
                             title="Move left"
                             aria-label="Move card left"
-                            className="p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 disabled:opacity-25 cursor-pointer"
+                            className="p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 disabled:opacity-25 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                           >
                             <ArrowLeft className="w-3 h-3" />
                           </button>
@@ -254,7 +282,7 @@ export const KanbanWidget: React.FC<Props> = ({
                             onClick={() => moveCardToColumn(card.id, widget.columns[colIdx + 1].id)}
                             title="Move right"
                             aria-label="Move card right"
-                            className="p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 disabled:opacity-25 cursor-pointer"
+                            className="p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 disabled:opacity-25 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                           >
                             <ArrowRight className="w-3 h-3" />
                           </button>
@@ -266,7 +294,7 @@ export const KanbanWidget: React.FC<Props> = ({
                             }}
                             title="Edit card"
                             aria-label="Edit card"
-                            className="p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 cursor-pointer"
+                            className="p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                           >
                             <Edit3 className="w-3 h-3" />
                           </button>
@@ -275,7 +303,7 @@ export const KanbanWidget: React.FC<Props> = ({
                             onClick={() => setCards(prev => prev.filter(c => c.id !== card.id))}
                             title="Delete card"
                             aria-label="Delete card"
-                            className="p-1 text-stone-400 hover:text-rose-500 cursor-pointer"
+                            className="p-1 text-stone-400 hover:text-rose-500 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                           >
                             <Trash2 className="w-3 h-3" />
                           </button>
@@ -291,7 +319,7 @@ export const KanbanWidget: React.FC<Props> = ({
       </div>
 
       <div className={WIDGET_FOOTER_CLASS}>
-        <span className="text-[11px] font-mono tabular-nums text-stone-400">
+        <span className="text-[11px] tabular-nums text-stone-500 dark:text-stone-400">
           {widget.columns
             .map(c => `${c.title}: ${cards.filter(card => card.columnId === c.id).length}`)
             .join(' · ')}

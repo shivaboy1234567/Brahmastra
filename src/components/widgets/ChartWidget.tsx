@@ -4,6 +4,7 @@ import type { ChartKind, ChartWidgetData } from '../../lib/widgets/types.ts';
 import {
   WIDGET_BTN_SECONDARY,
   WIDGET_CARD_CLASS,
+  WIDGET_INPUT_CLASS,
   WidgetEmptyState,
   WidgetHeader,
 } from './WidgetShell.tsx';
@@ -189,11 +190,11 @@ export const ChartWidget: React.FC<Props> = ({ widget }) => {
       );
     }
 
-    // Bar or Comparison Bar
     const slotW = plotW / Math.max(1, n);
-    const barW = activeKind === 'comparison' && hasSecondarySeries
-      ? Math.min(26, slotW * 0.34)
-      : Math.min(44, slotW * 0.56);
+    const barW =
+      activeKind === 'comparison' && hasSecondarySeries
+        ? Math.min(26, slotW * 0.34)
+        : Math.min(44, slotW * 0.56);
 
     return (
       <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto overflow-visible">
@@ -364,7 +365,7 @@ export const ChartWidget: React.FC<Props> = ({ widget }) => {
                   />
                   <span className="truncate text-stone-700 dark:text-stone-200">{d.label}</span>
                 </div>
-                <span className="font-mono tabular-nums text-stone-500 dark:text-stone-400">
+                <span className="tabular-nums text-stone-500 dark:text-stone-400">
                   {formatChartValue(d.value, widget.valuePrefix, widget.valueSuffix)} ({pct}%)
                 </span>
               </div>
@@ -390,7 +391,7 @@ export const ChartWidget: React.FC<Props> = ({ widget }) => {
               value={activeKind}
               onChange={e => setActiveKind(e.target.value as ChartKind)}
               aria-label="Chart visualization type"
-              className="px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-xs text-stone-700 dark:text-stone-200 outline-none"
+              className={WIDGET_INPUT_CLASS}
             >
               {chartKinds.map(k => (
                 <option key={k} value={k}>
@@ -412,10 +413,9 @@ export const ChartWidget: React.FC<Props> = ({ widget }) => {
       />
 
       <div className="p-4 space-y-3">
-        {/* Interactive Tooltip Readout Bar */}
         <div className="min-h-[24px] flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
           {hoveredItem ? (
-            <div className="font-mono tabular-nums text-stone-800 dark:text-stone-100">
+            <div className="tabular-nums text-stone-800 dark:text-stone-100 font-medium">
               <strong>{hoveredItem.label}:</strong>{' '}
               {formatChartValue(hoveredItem.value, widget.valuePrefix, widget.valueSuffix)}
               {typeof hoveredItem.secondaryValue === 'number' &&
@@ -425,21 +425,20 @@ export const ChartWidget: React.FC<Props> = ({ widget }) => {
             <span>Hover any data point to inspect exact values</span>
           )}
           {widget.yAxisLabel && (
-            <span className="text-[11px] font-mono text-stone-400">Y: {widget.yAxisLabel}</span>
+            <span className="text-[11px] text-stone-400">Y: {widget.yAxisLabel}</span>
           )}
         </div>
 
         {activeKind === 'pie' || activeKind === 'donut' ? renderPieOrDonut() : renderCartesianSvg()}
 
         {widget.xAxisLabel && activeKind !== 'pie' && activeKind !== 'donut' && (
-          <p className="text-center text-[11px] font-mono text-stone-400">
+          <p className="text-center text-[11px] text-stone-400">
             {widget.xAxisLabel}
           </p>
         )}
 
-        {/* Clickable Legend Filtering */}
         {widget.data.length > 1 && (
-          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-stone-100 dark:border-stone-800/70">
+          <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-[var(--border-hairline)]">
             {hasSecondarySeries && activeKind === 'comparison' && (
               <div className="flex items-center gap-3 mr-3 text-xs font-medium text-stone-700 dark:text-stone-200">
                 <span className="inline-flex items-center gap-1.5">
@@ -459,7 +458,7 @@ export const ChartWidget: React.FC<Props> = ({ widget }) => {
                   key={idx}
                   type="button"
                   onClick={() => toggleLegendLabel(d.label)}
-                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[11px] transition-opacity cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                     hidden
                       ? 'opacity-45 border-stone-200 dark:border-stone-800 text-stone-400'
                       : 'border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-200 bg-stone-50/70 dark:bg-stone-800/40'

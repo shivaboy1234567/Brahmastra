@@ -14,7 +14,6 @@ import type {
   FormFieldType,
   KanbanCardData,
   KanbanColumnData,
-  NormalizedWidgetData,
   ProgressiveStepData,
   QuestionOptionData,
   QuizQuestionData,

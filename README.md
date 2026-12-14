@@ -20,8 +20,8 @@ Ensure your `.env` contains:
 # Required: NVIDIA NIM API key from build.nvidia.com
 NVIDIA_API_KEY=nvapi-your-key-here
 
-# Optional: Default model (defaults to meta/llama-3.3-70b-instruct if unspecified)
-NVIDIA_MODEL=meta/llama-3.3-70b-instruct
+# Optional: Default model (defaults to nvidia/nemotron-3.5-lightning-30b-a3b if unspecified)
+NVIDIA_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
 
 # Optional: NVIDIA NIM API base URL (defaults to https://integrate.api.nvidia.com/v1)
 NVIDIA_BASE_URL=https://integrate.api.nvidia.com/v1
@@ -57,13 +57,14 @@ The application runs on `http://localhost:3000`.
 
 All requests flow through one unified assistant pipeline (`POST /api/chat`) using the active conversation context, selected model, and SSE stream:
 
+- **Curated NVIDIA NIM Model Catalog (`src/lib/models/catalog.ts`, `src/components/ModelSelector.tsx`)**: 12 curated models across NVIDIA, MiniMax, Z.ai, Moonshot AI, Mistral AI, Poolside, and Google with searchable/filterable selection, honest publisher attribution, tier/modality metadata, model-aware effort parameter calculation (`getEffectiveRequestParams`), and `/v1/models` catalog verification alongside dry completion diagnostics.
 - **8 Unified Capabilities (`src/assistant/capabilities.ts`)**: General assistance, Coding & debugging, Web research, Writing & editing, Explanation & learning, Notes & information organization, Calculations & interactive tools, and Uploaded file analysis.
 - **Typed Backend Tool Registry (`src/server/tools.ts`)**:
   - `web_search`: DuckDuckGo HTML + Wikipedia OpenSearch grounding (`src/server/search.ts`) with HTML entity decoding, URL deduplication, provider diagnostics, and strict inline citation rules.
   - `safe_calculator`: Deterministic arithmetic evaluation powered by `evaluateSafeFormula` (`src/lib/safeFormula.ts`) without `eval()`.
   - `inspect_uploaded_files`: Real client + server UTF-8 validation and structural profiling (`src/lib/fileUpload.ts`) for `.txt`, `.md`, `.json`, `.csv`, `.html`, `.css`, `.js`, `.jsx`, `.ts`, `.tsx`, and `.py` files (up to 200 KB per file, 5 files per message).
 - **Smart Context Window (`src/assistant/context.ts`)**: Preserves the initial conversation anchor, a compact digest of compressed middle turns, and uploaded file context across follow-up messages.
-- **Interactive Widgets Pro (`src/components/widgets/*`, `src/lib/widgets/*`, `src/skills/*`)**: Modular typed widget architecture with runtime validation, central `WIDGET_REGISTRY`, scoped persistence (`userId`/`conversationId`/`widgetId`), typed `WidgetActionEvent` callbacks, **Widget Studio** (`WidgetCreatorModal.tsx`), and allowlist XML/SVG sanitization (`src/lib/svgSanitizer.ts`). Supports 13 interactive mini-apps:
+- **Interactive Widgets Pro (`src/components/widgets/*`, `src/lib/widgets/*`, `src/skills/*`)**: Modular typed widget architecture with a shared `WidgetShell` design system, runtime validation, central `WIDGET_REGISTRY`, scoped persistence (`userId`/`conversationId`/`widgetId`), typed `WidgetActionEvent` callbacks, **Widget Studio** (`WidgetCreatorModal.tsx`), and allowlist XML/SVG sanitization (`src/lib/svgSanitizer.ts`). Supports 13 interactive mini-apps:
   - **9 Upgraded Pro Widgets**: Checklist Pro, Interactive Diagram, Progressive Guide, Table Pro, SVG Viewer Pro, Chart Pro (`bar`, `line`, `area`, `pie`, `donut`, `comparison`), Calculator Pro (multi-output formulas + presets), Dynamic Form Pro, and Question & Choice.
   - **4 New Widgets**: Quiz Engine (`quiz`), Flashcard Deck (`flashcard`), Kanban Board (`kanban`), and Data Explorer (`data_explorer`).
 
@@ -89,6 +90,7 @@ npm test
 ```
 
 Tests verify:
+- Curated 12-model catalog integrity, publisher attribution, effort parameters, `/v1/models` sync, and honest cold-start `unverified` state
 - Capability routing across all 8 modes without unintended web search on coding/explanation prompts
 - Upgraded web search entity decoding, exclusion rules, and structure
 - Real file validation/rejection (supported extensions, PDF/binary/oversize rejection)

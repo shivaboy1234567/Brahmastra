@@ -125,7 +125,7 @@ export const DiagramWidget: React.FC<Props> = ({ widget }) => {
 
       {/* Interactive Pan/Zoom Node Canvas */}
       <div
-        className="p-4 bg-stone-50/50 dark:bg-stone-950/40 overflow-hidden cursor-grab active:cursor-grabbing select-none border-b border-stone-200/70 dark:border-stone-800"
+        className="p-4 bg-stone-50/60 dark:bg-stone-950/40 overflow-hidden cursor-grab active:cursor-grabbing select-none border-b border-[var(--border-hairline)]"
         onPointerDown={e => setDragOrigin({ x: e.clientX - pan.x, y: e.clientY - pan.y })}
         onPointerMove={e => {
           if (!dragOrigin) return;
@@ -152,7 +152,7 @@ export const DiagramWidget: React.FC<Props> = ({ widget }) => {
                     setIsPlaying(false);
                     setSelectedIndex(index);
                   }}
-                  className={`flex-1 min-w-[130px] p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                  className={`flex-1 min-w-[130px] p-3 rounded-xl border text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                     isActive
                       ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-400 shadow-xs ring-1 ring-amber-400/40'
                       : isConnected
@@ -161,11 +161,11 @@ export const DiagramWidget: React.FC<Props> = ({ widget }) => {
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1 mb-1">
-                    <span className="text-[10px] font-mono tabular-nums text-stone-400">
+                    <span className="text-[11px] font-mono tabular-nums text-stone-400">
                       0{index + 1}
                     </span>
                     {node.latency && (
-                      <span className="text-[10px] font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                      <span className="text-[11px] font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
                         {node.latency}
                       </span>
                     )}
@@ -198,15 +198,15 @@ export const DiagramWidget: React.FC<Props> = ({ widget }) => {
                 {activeNode.role ? ` — ${activeNode.role}` : ''}
               </h5>
               {activeNode.status && (
-                <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400 mt-0.5">
-                  Status: {activeNode.status}
+                <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5 tabular-nums">
+                  Status: <span className="font-medium text-stone-700 dark:text-stone-300">{activeNode.status}</span>
                   {activeNode.latency ? ` · Latency: ${activeNode.latency}` : ''}
                 </p>
               )}
             </div>
             {activeNode.connectsTo && activeNode.connectsTo.length > 0 && (
               <span className="text-[11px] font-mono text-stone-500 dark:text-stone-400">
-                Connects to: {activeNode.connectsTo.join(', ')}
+                → {activeNode.connectsTo.join(', ')}
               </span>
             )}
           </div>

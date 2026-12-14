@@ -137,7 +137,7 @@ export const QuizWidget: React.FC<Props> = ({
           <>
             <button type="button" onClick={() => handleRetry(true)} className={WIDGET_BTN_SECONDARY}>
               <Shuffle className="w-3.5 h-3.5" />
-              <span>Shuffle & Retry</span>
+              <span>Shuffle &amp; Retry</span>
             </button>
             <button type="button" onClick={() => handleRetry(false)} className={WIDGET_BTN_SECONDARY}>
               <RotateCcw className="w-3.5 h-3.5" />
@@ -147,7 +147,7 @@ export const QuizWidget: React.FC<Props> = ({
         }
       />
 
-      <div className="divide-y divide-stone-100 dark:divide-stone-800/70">
+      <div className="divide-y divide-[var(--border-hairline)]">
         {questions.map((q, qIdx) => {
           const selected = selections[q.id] || [];
           const isRevealed = submitted || Boolean(revealedIds[q.id]);
@@ -157,10 +157,10 @@ export const QuizWidget: React.FC<Props> = ({
             <div key={q.id} className="p-4 space-y-2.5">
               <div className="flex items-start justify-between gap-2">
                 <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 leading-snug">
-                  <span className="font-mono text-stone-400 mr-1.5">{qIdx + 1}.</span>
+                  <span className="tabular-nums text-stone-400 mr-1.5">{qIdx + 1}.</span>
                   {q.question}
                   {q.isMultiSelect && (
-                    <span className="ml-2 text-[10px] font-normal text-stone-400">
+                    <span className="ml-2 text-[11px] font-normal text-stone-400">
                       (Select all that apply)
                     </span>
                   )}
@@ -185,7 +185,7 @@ export const QuizWidget: React.FC<Props> = ({
                       type="button"
                       disabled={submitted}
                       onClick={() => toggleOption(q, opt.id)}
-                      className={`w-full px-3 py-2 rounded-xl border text-left text-xs flex items-center gap-2.5 transition-colors cursor-pointer disabled:cursor-default ${
+                      className={`w-full px-3 py-2.5 rounded-xl border text-left text-xs flex items-center gap-2.5 transition-colors cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                         isRevealed
                           ? opt.isCorrect
                             ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-400 text-stone-900 dark:text-stone-100'
@@ -220,10 +220,10 @@ export const QuizWidget: React.FC<Props> = ({
 
               {isRevealed && q.explanation && (
                 <p
-                  className={`text-[11px] px-3 py-2 rounded-lg border ${
+                  className={`text-[11px] px-3 py-2 rounded-lg border leading-relaxed ${
                     qCorrect
                       ? 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/70 text-emerald-900 dark:text-emerald-200'
-                      : 'bg-stone-50 dark:bg-stone-800/60 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300'
+                      : 'bm-surface-subtle text-stone-700 dark:text-stone-300'
                   }`}
                 >
                   {q.explanation}
@@ -236,9 +236,9 @@ export const QuizWidget: React.FC<Props> = ({
 
       {/* Final Summary Banner */}
       {submitted && (
-        <div className="mx-4 mb-3 p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200/80 dark:border-amber-800/60 flex items-center justify-between flex-wrap gap-2">
+        <div className="mx-4 mb-3.5 p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200/80 dark:border-amber-800/60 flex items-center justify-between flex-wrap gap-2">
           <div>
-            <p className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+            <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 tabular-nums">
               Final Score: {score.correctCount} / {score.total} ({score.percent}%)
             </p>
             <p className="text-[11px] text-stone-600 dark:text-stone-400">
@@ -273,7 +273,7 @@ export const QuizWidget: React.FC<Props> = ({
 
       {!submitted && (
         <div className={WIDGET_FOOTER_CLASS}>
-          <span className="text-[11px] font-mono tabular-nums text-stone-400">
+          <span className="text-[11px] tabular-nums text-stone-500 dark:text-stone-400">
             {score.answeredCount} of {score.total} answered
           </span>
           <button

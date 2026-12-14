@@ -1,67 +1,37 @@
 import { ModelStatus, ModelHealthStatus, DiagnosticsProgress } from '../types/chat.ts';
+import {
+  DEFAULT_MODEL_ID,
+  MODEL_CATALOG,
+  ModelTier,
+  isCatalogModelId,
+  resolveCatalogModelId,
+} from '../lib/models/catalog.ts';
 
 export interface ModelDefinition {
   id: string;
   name: string;
+  publisher: string;
+  tier: ModelTier;
   category?: 'chat' | 'specialized';
   aliases?: string[];
   description?: string;
 }
 
 export const NVIDIA_NIM_FREE_MODELS = {
-  chat: [
-    "moonshotai/kimi-k2.6",
-    "deepseek-ai/deepseek-v4.1-flash",
-    "nvidia/nemotron-3.5-lightning-30b-a3b",
-    "google/gemma-4-31b-it",
-    "meta/muse-glimmer-30b",
-    "nvidia/nemotron-3-super-120b-a12b",
-    "nvidia/nemotron-3-ultra-550b-a55b",
-    "openai/gpt-oss-20b",
-    "poolside/laguna-xs-2.1",
-    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
-    "meta/llama-3.2-90b-vision-instruct",
-    "meta/llama-3.2-11b-vision-instruct",
-    "google/diffusiongemma-26b-a4b-it",
-    "nvidia/nemotron-3-nano-30b-a3b",
-    "meta/llama-3.3-70b-instruct"
-  ],
-
-  specialized: [
-    "nvidia/nemotron-voicechat",
-    "nvidia/nemotron-3-embed-1b",
-    "nvidia/nemotron-3.5-content-safety",
-    "nvidia/riva-translate-4b-instruct-v2",
-    "nvidia/cosmos3-nano-reasoner"
-  ]
+  chat: MODEL_CATALOG.map(m => m.modelId),
+  specialized: [] as string[],
 };
 
-// Canonical target models derived from NVIDIA_NIM_FREE_MODELS
-export const TARGET_MODELS: ModelDefinition[] = [
-  // Chat Models (15)
-  { id: 'meta/llama-3.3-70b-instruct', name: 'Meta Llama 3.3 70B Instruct', category: 'chat', description: 'Flagship open weights model for general reasoning' },
-  { id: 'moonshotai/kimi-k2.6', name: 'Moonshot AI Kimi K2.6', category: 'chat', aliases: ['moonshotai/kimi-k3'], description: 'Multimodal long-horizon agent model' },
-  { id: 'deepseek-ai/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', category: 'chat', aliases: ['deepseek-ai/deepseek-v4-flash'], description: 'High-throughput coding and reasoning' },
-  { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', name: 'NVIDIA Nemotron 3.5 Lightning 30B', category: 'chat', description: 'Ultra-low latency inference engine' },
-  { id: 'google/gemma-4-31b-it', name: 'Google Gemma 4 31B Instruct', category: 'chat', description: 'Instruction-tuned open weights model' },
-  { id: 'meta/muse-glimmer-30b', name: 'Meta Muse Glimmer 30B', category: 'chat', description: 'Open model for local tool use and agents' },
-  { id: 'nvidia/nemotron-3-super-120b-a12b', name: 'NVIDIA Nemotron 3 Super 120B', category: 'chat', description: 'High-capacity reasoning and analysis' },
-  { id: 'nvidia/nemotron-3-ultra-550b-a55b', name: 'NVIDIA Nemotron 3 Ultra 550B', category: 'chat', description: 'Flagship agentic reasoning model' },
-  { id: 'openai/gpt-oss-20b', name: 'OpenAI GPT-OSS 20B', category: 'chat', description: 'High-speed reasoning model' },
-  { id: 'poolside/laguna-xs-2.1', name: 'Poolside Laguna XS 2.1', category: 'chat', description: 'Specialized agentic coding model' },
-  { id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', name: 'NVIDIA Nemotron 3 Nano Reasoning', category: 'chat', description: 'Fast native step-by-step reasoning' },
-  { id: 'meta/llama-3.2-90b-vision-instruct', name: 'Meta Llama 3.2 90B Vision', category: 'chat', description: 'High-capacity multimodal vision model' },
-  { id: 'meta/llama-3.2-11b-vision-instruct', name: 'Meta Llama 3.2 11B Vision', category: 'chat', description: 'Multimodal image and text reasoning' },
-  { id: 'google/diffusiongemma-26b-a4b-it', name: 'Google DiffusionGemma 26B', category: 'chat', description: 'Real-time generative text and multimodal' },
-  { id: 'nvidia/nemotron-3-nano-30b-a3b', name: 'NVIDIA Nemotron 3 Nano 30B', category: 'chat', description: 'Compact efficient general language model' },
-
-  // Specialized Models (5)
-  { id: 'nvidia/nemotron-voicechat', name: 'NVIDIA Nemotron VoiceChat', category: 'specialized', description: 'Voice-optimized low-latency dialogue' },
-  { id: 'nvidia/nemotron-3-embed-1b', name: 'NVIDIA Nemotron 3 Embed 1B', category: 'specialized', description: 'Semantic search and RAG embeddings' },
-  { id: 'nvidia/nemotron-3.5-content-safety', name: 'NVIDIA Nemotron 3.5 Content Safety', category: 'specialized', description: 'Real-time safety guardrails and moderation' },
-  { id: 'nvidia/riva-translate-4b-instruct-v2', name: 'NVIDIA Riva Translate 4B v2', category: 'specialized', description: 'High-fidelity multilingual translation' },
-  { id: 'nvidia/cosmos3-nano-reasoner', name: 'NVIDIA Cosmos 3 Nano Reasoner', category: 'specialized', description: 'Physical AI and scientific spatial reasoning' },
-];
+// Canonical target models derived from verified MODEL_CATALOG
+export const TARGET_MODELS: ModelDefinition[] = MODEL_CATALOG.map(m => ({
+  id: m.modelId,
+  name: m.displayName,
+  publisher: m.publisher,
+  tier: m.tier,
+  category: 'chat',
+  aliases: m.aliases,
+  description: m.description,
+}));
 
 // In-memory model health cache
 const modelHealthCache = new Map<string, ModelStatus>();
@@ -74,36 +44,80 @@ let currentProgress: DiagnosticsProgress = {
   lastUpdated: Date.now(),
 };
 
-// Initialize default state
+// Initialize honest 'unverified' state (no fake 'online' or stuck 'checking' state on cold boot)
 for (const model of TARGET_MODELS) {
   modelHealthCache.set(model.id, {
     id: model.id,
     name: model.name,
+    publisher: model.publisher,
+    tier: model.tier,
     category: model.category,
-    status: 'checking',
+    status: 'unverified',
+    catalogVerified: false,
     lastChecked: 0,
   });
 }
 
 /**
- * Resolves canonical catalog model IDs and deprecated aliases.
+ * Resolves canonical catalog model IDs and aliases.
  */
 export function resolveModelEndpoint(modelId: string): string {
-  if (modelId === 'moonshotai/kimi-k3') return 'moonshotai/kimi-k2.6';
-  if (modelId === 'deepseek-ai/deepseek-v4-flash') return 'deepseek-ai/deepseek-v4.1-flash';
-  return modelId;
+  return resolveCatalogModelId(modelId);
 }
 
 export function isSupportedModelId(modelId: string): boolean {
   if (!modelId || typeof modelId !== 'string') return false;
-  const resolved = resolveModelEndpoint(modelId.trim());
-  return TARGET_MODELS.some(
-    m => m.id === modelId.trim() || m.id === resolved || Boolean(m.aliases?.includes(modelId.trim()))
-  );
+  return isCatalogModelId(modelId);
 }
 
 /**
- * Tests an individual model with a lightweight dry probe (2 tokens max)
+ * Queries GET /v1/models cleanly to confirm which catalog IDs are exposed on the configured endpoint.
+ * Never marks models as 'online' for completion inference (only sets catalogVerified).
+ * Safely degrades if self-hosted or custom base URL does not expose /v1/models.
+ */
+export async function syncCatalogAvailabilityFromEndpoint(
+  baseUrl: string,
+  timeoutMs = 3500
+): Promise<boolean> {
+  const endpoint = `${baseUrl.replace(/\/+$/, '')}/models`;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await fetch(endpoint, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+
+    if (!response.ok) return false;
+    const json = (await response.json()) as { data?: Array<{ id?: string }> };
+    if (!Array.isArray(json?.data)) return false;
+
+    const liveIds = new Set(
+      json.data
+        .map(item => (typeof item?.id === 'string' ? item.id.trim() : ''))
+        .filter(Boolean)
+    );
+
+    for (const model of TARGET_MODELS) {
+      const existing = modelHealthCache.get(model.id);
+      if (!existing) continue;
+      modelHealthCache.set(model.id, {
+        ...existing,
+        catalogVerified: liveIds.has(model.id),
+      });
+    }
+    return true;
+  } catch {
+    clearTimeout(timeout);
+    return false;
+  }
+}
+
+/**
+ * Tests an individual model with a lightweight dry probe (2 tokens max).
  * Accurately classifies HTTP 200, 400, 401, 403, 404, 410, 429, 5xx, timeouts, and connection errors.
  */
 export async function probeSingleModel(
@@ -117,6 +131,7 @@ export async function probeSingleModel(
   const startTime = Date.now();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const previous = modelHealthCache.get(model.id);
 
   try {
     const response = await fetch(endpoint, {
@@ -138,14 +153,16 @@ export async function probeSingleModel(
     clearTimeout(timeout);
     const latencyMs = Date.now() - startTime;
 
-    // HTTP 200: Probe accepted successfully
     if (response.ok) {
       response.body?.cancel().catch(() => {});
       const status: ModelStatus = {
         id: model.id,
         name: model.name,
+        publisher: model.publisher,
+        tier: model.tier,
         category: model.category,
         status: 'online',
+        catalogVerified: previous?.catalogVerified ?? true,
         latencyMs,
         statusCode: 200,
         lastChecked: Date.now(),
@@ -154,7 +171,6 @@ export async function probeSingleModel(
       return status;
     }
 
-    // Read error body cleanly
     let rawErrorText = '';
     try {
       rawErrorText = await response.text();
@@ -162,7 +178,6 @@ export async function probeSingleModel(
       rawErrorText = response.statusText;
     }
 
-    // Clean up response stream
     response.body?.cancel().catch(() => {});
 
     let healthStatus: ModelHealthStatus = 'offline';
@@ -179,7 +194,6 @@ export async function probeSingleModel(
         break;
 
       case 401:
-        // Single 401 reports invalid/missing key, NOT that the model is broken
         healthStatus = 'unauthorized';
         errorDetail = 'Invalid or missing NVIDIA API key';
         break;
@@ -229,8 +243,11 @@ export async function probeSingleModel(
     const status: ModelStatus = {
       id: model.id,
       name: model.name,
+      publisher: model.publisher,
+      tier: model.tier,
       category: model.category,
       status: healthStatus,
+      catalogVerified: previous?.catalogVerified,
       latencyMs,
       statusCode: response.status,
       isRateLimited,
@@ -253,8 +270,11 @@ export async function probeSingleModel(
     const status: ModelStatus = {
       id: model.id,
       name: model.name,
+      publisher: model.publisher,
+      tier: model.tier,
       category: model.category,
       status: isTimeout ? 'timeout' : 'offline',
+      catalogVerified: previous?.catalogVerified,
       error: isTimeout ? `Probe timeout (>${Math.round(timeoutMs / 1000)}s)` : 'Network connection failed',
       lastChecked: Date.now(),
     };
@@ -282,7 +302,6 @@ export function testAllModels(
   baseUrl: string,
   concurrencyLimit = 3
 ): Promise<ModelStatus[]> {
-  // If a test is already running, return the ongoing promise to avoid duplicate load
   if (activeDiagnosticsPromise) {
     return activeDiagnosticsPromise;
   }
@@ -294,13 +313,16 @@ export function testAllModels(
     lastUpdated: Date.now(),
   };
 
-  // Reset statuses to 'checking'
   for (const m of TARGET_MODELS) {
     const existing = modelHealthCache.get(m.id);
     modelHealthCache.set(m.id, {
       id: m.id,
       name: m.name,
+      publisher: m.publisher,
+      tier: m.tier,
+      category: m.category,
       status: 'checking',
+      catalogVerified: existing?.catalogVerified,
       lastChecked: existing?.lastChecked || 0,
     });
   }
@@ -327,7 +349,6 @@ export function testAllModels(
           currentProgress.completed = completedCount;
           currentProgress.lastUpdated = Date.now();
 
-          // Controlled request pacing (50ms between probes in each worker)
           await new Promise(r => setTimeout(r, 50));
         }
       };
@@ -355,7 +376,7 @@ export function testAllModels(
 export async function performLightweightStartupCheck(
   apiKey: string,
   baseUrl: string,
-  primaryModelId = 'meta/llama-3.3-70b-instruct'
+  primaryModelId = DEFAULT_MODEL_ID
 ): Promise<ModelStatus | null> {
   const modelDef = TARGET_MODELS.find(m => m.id === primaryModelId) || TARGET_MODELS[0];
   if (!modelDef) return null;

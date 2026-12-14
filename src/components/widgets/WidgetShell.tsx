@@ -2,19 +2,22 @@ import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, Inbox, Loader2, RotateCcw } from 'lucide-react';
 
 export const WIDGET_CARD_CLASS =
-  'my-3 rounded-2xl border border-stone-200/85 dark:border-stone-800 bg-white/95 dark:bg-stone-900/90 shadow-xs overflow-hidden transition-colors';
+  'my-3.5 rounded-2xl bm-card shadow-2xs transition-colors';
 
 export const WIDGET_HEADER_CLASS =
-  'px-4 py-3 bg-stone-50/80 dark:bg-stone-800/40 border-b border-stone-200/75 dark:border-stone-800 flex items-center justify-between gap-3 flex-wrap';
+  'px-4 py-3 rounded-t-2xl bg-stone-50/75 dark:bg-stone-800/35 border-b border-[var(--border-hairline)] flex items-center justify-between gap-3 flex-wrap';
 
 export const WIDGET_FOOTER_CLASS =
-  'px-4 py-2.5 bg-stone-50/70 dark:bg-stone-800/30 border-t border-stone-200/70 dark:border-stone-800 flex items-center justify-between gap-2 flex-wrap';
+  'px-4 py-2.5 rounded-b-2xl bg-stone-50/70 dark:bg-stone-800/30 border-t border-[var(--border-hairline)] flex items-center justify-between gap-2 flex-wrap';
 
 export const WIDGET_BTN_SECONDARY =
-  'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-xs font-medium text-stone-700 dark:text-stone-200 hover:border-amber-400/80 hover:text-stone-900 dark:hover:text-white transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed';
+  'inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[30px] rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-xs font-medium text-stone-700 dark:text-stone-200 hover:border-amber-400/80 hover:text-stone-900 dark:hover:text-white transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400';
 
 export const WIDGET_BTN_PRIMARY =
-  'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-semibold transition-colors cursor-pointer shadow-2xs disabled:opacity-45 disabled:cursor-not-allowed';
+  'inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[30px] rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-semibold transition-colors cursor-pointer shadow-2xs disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400';
+
+export const WIDGET_INPUT_CLASS =
+  'px-2.5 py-1.5 min-h-[32px] rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-xs text-stone-800 dark:text-stone-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400';
 
 interface WidgetShellHeaderProps {
   icon: ReactNode;
@@ -40,8 +43,8 @@ export const WidgetHeader: React.FC<WidgetShellHeaderProps> = ({
             {title}
           </h4>
           {meta && (
-            <span className="text-[11px] font-mono tabular-nums text-stone-500 dark:text-stone-400">
-              {meta}
+            <span className="text-[11px] tabular-nums text-stone-500 dark:text-stone-400">
+              · {meta}
             </span>
           )}
         </div>
@@ -65,7 +68,7 @@ export const WidgetEmptyState: React.FC<{
   <div className="px-4 py-8 text-center flex flex-col items-center justify-center gap-2">
     <Inbox className="w-6 h-6 text-stone-400 dark:text-stone-500" />
     <p className="text-xs font-semibold text-stone-700 dark:text-stone-200">{title}</p>
-    <p className="text-xs text-stone-500 dark:text-stone-400 max-w-sm">{description}</p>
+    <p className="text-xs text-stone-500 dark:text-stone-400 max-w-sm leading-relaxed">{description}</p>
     {actionLabel && onAction && (
       <button type="button" onClick={onAction} className={`${WIDGET_BTN_SECONDARY} mt-1`}>
         <RotateCcw className="w-3.5 h-3.5" />
@@ -95,7 +98,7 @@ export const WidgetErrorCard: React.FC<{
   const [showRaw, setShowRaw] = React.useState(false);
 
   return (
-    <div className="my-3 rounded-2xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/25 overflow-hidden">
+    <div className="my-3.5 rounded-2xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/25 overflow-hidden">
       <div className="px-4 py-3 flex items-start justify-between gap-3">
         <div className="flex items-start gap-2.5 min-w-0">
           <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />

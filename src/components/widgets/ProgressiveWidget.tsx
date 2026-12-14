@@ -86,7 +86,7 @@ export const ProgressiveWidget: React.FC<Props> = ({ widget }) => {
       />
 
       {/* Clickable Step Indicator Bar */}
-      <div className="px-4 py-2.5 border-b border-stone-100 dark:border-stone-800/70 space-y-2">
+      <div className="px-4 py-2.5 border-b border-[var(--border-hairline)] space-y-2">
         <div className="flex items-center gap-1.5">
           {steps.map((s, idx) => (
             <button
@@ -98,7 +98,7 @@ export const ProgressiveWidget: React.FC<Props> = ({ widget }) => {
               }}
               title={s.title}
               aria-label={`Jump to step ${idx + 1}: ${s.title}`}
-              className={`h-2 flex-1 rounded-full transition-colors cursor-pointer ${
+              className={`h-2 flex-1 rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                 idx === stepIndex
                   ? 'bg-amber-400'
                   : idx < stepIndex
@@ -108,7 +108,7 @@ export const ProgressiveWidget: React.FC<Props> = ({ widget }) => {
             />
           ))}
         </div>
-        <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-stone-400">
+        <div className="flex items-center justify-between text-[11px] tabular-nums text-stone-400">
           <span>{progressPercent}% complete</span>
           <span>Click any segment to jump</span>
         </div>
@@ -126,17 +126,17 @@ export const ProgressiveWidget: React.FC<Props> = ({ widget }) => {
         </div>
 
         {/* Expandable Deeper Explanation */}
-        <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/30 overflow-hidden">
+        <div className="rounded-xl bm-surface-subtle overflow-hidden">
           <button
             type="button"
             onClick={() => setShowDeepDive(prev => !prev)}
-            className="w-full px-3.5 py-2 flex items-center justify-between text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100/70 dark:hover:bg-stone-800/50 cursor-pointer"
+            className="w-full px-3.5 py-2 flex items-center justify-between text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100/70 dark:hover:bg-stone-800/50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             <span>Deeper explanation</span>
             {showDeepDive ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
           {showDeepDive && (
-            <div className="px-3.5 pb-3 pt-1 text-xs text-stone-700 dark:text-stone-300 leading-relaxed border-t border-stone-200/60 dark:border-stone-800/60">
+            <div className="px-3.5 pb-3 pt-1.5 text-xs text-stone-700 dark:text-stone-300 leading-relaxed border-t border-[var(--border-hairline)]">
               {currentStep.detail}
             </div>
           )}
@@ -144,11 +144,11 @@ export const ProgressiveWidget: React.FC<Props> = ({ widget }) => {
 
         {/* Key Takeaways */}
         {currentStep.takeaways && currentStep.takeaways.length > 0 && (
-          <div className="space-y-1">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
               Key takeaways
             </p>
-            <ul className="space-y-1 text-xs text-stone-700 dark:text-stone-300 list-disc pl-4">
+            <ul className="space-y-1 text-xs text-stone-700 dark:text-stone-300 list-disc pl-4 leading-relaxed">
               {currentStep.takeaways.map((t, idx) => (
                 <li key={idx}>{t}</li>
               ))}

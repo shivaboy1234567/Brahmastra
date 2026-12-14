@@ -15,6 +15,7 @@ import {
   WIDGET_BTN_SECONDARY,
   WIDGET_CARD_CLASS,
   WIDGET_FOOTER_CLASS,
+  WIDGET_INPUT_CLASS,
   WidgetEmptyState,
   WidgetHeader,
 } from './WidgetShell.tsx';
@@ -131,6 +132,7 @@ export const TableWidget: React.FC<Props> = ({ widget }) => {
             <button
               type="button"
               onClick={() => setShowColumnMenu(prev => !prev)}
+              aria-expanded={showColumnMenu}
               className={WIDGET_BTN_SECONDARY}
             >
               <Columns className="w-3.5 h-3.5" />
@@ -146,11 +148,11 @@ export const TableWidget: React.FC<Props> = ({ widget }) => {
             </button>
 
             {showColumnMenu && (
-              <div className="absolute right-0 top-9 z-20 w-48 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 shadow-lg p-2 space-y-1">
+              <div className="absolute right-0 top-9 z-30 w-52 rounded-xl bm-popover p-2 space-y-1">
                 {widget.columns.map((col, idx) => (
                   <label
                     key={idx}
-                    className="flex items-center gap-2 px-2 py-1 rounded-md hover:bg-stone-100 dark:hover:bg-stone-800 text-xs text-stone-700 dark:text-stone-200 cursor-pointer"
+                    className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-stone-800 text-xs text-stone-700 dark:text-stone-200 cursor-pointer"
                   >
                     <input
                       type="checkbox"
@@ -171,7 +173,7 @@ export const TableWidget: React.FC<Props> = ({ widget }) => {
 
       {/* Search & Column Filter Toolbar */}
       {widget.searchable && (
-        <div className="px-4 py-2.5 border-b border-stone-100 dark:border-stone-800/70 flex flex-wrap items-center gap-2">
+        <div className="px-4 py-2.5 border-b border-[var(--border-hairline)] flex flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-[160px]">
             <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
@@ -183,7 +185,7 @@ export const TableWidget: React.FC<Props> = ({ widget }) => {
               }}
               placeholder="Search table rows…"
               aria-label="Search table rows"
-              className="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/50 text-xs text-stone-800 dark:text-stone-100 outline-none focus:border-amber-400"
+              className={`${WIDGET_INPUT_CLASS} w-full pl-8 bg-stone-50/70 dark:bg-stone-800/50`}
             />
           </div>
 
@@ -195,7 +197,7 @@ export const TableWidget: React.FC<Props> = ({ widget }) => {
               setPage(1);
             }}
             aria-label="Select column to filter"
-            className="px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-xs text-stone-700 dark:text-stone-200 outline-none"
+            className={WIDGET_INPUT_CLASS}
           >
             {widget.columns.map((col, idx) => (
               <option key={idx} value={idx}>
@@ -211,7 +213,7 @@ export const TableWidget: React.FC<Props> = ({ widget }) => {
               setPage(1);
             }}
             aria-label="Filter column value"
-            className="px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-xs text-stone-700 dark:text-stone-200 outline-none max-w-[150px]"
+            className={`${WIDGET_INPUT_CLASS} max-w-[160px]`}
           >
             <option value="">All values</option>
             {distinctFilterOptions.map(opt => (
@@ -243,7 +245,7 @@ export const TableWidget: React.FC<Props> = ({ widget }) => {
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-stone-100/80 dark:bg-stone-800/70 border-b border-stone-200 dark:border-stone-700">
+            <thead className="bg-stone-100/80 dark:bg-stone-800/70 border-b border-[var(--border-hairline)]">
               <tr>
                 <th className="px-3 py-2.5 w-8">
                   <span className="sr-only">Select</span>
@@ -256,7 +258,9 @@ export const TableWidget: React.FC<Props> = ({ widget }) => {
                       <button
                         type="button"
                         onClick={() => handleSort(colIdx)}
-                        className={`inline-flex items-center gap-1 ${widget.sortable ? 'cursor-pointer hover:text-amber-600 dark:hover:text-amber-400' : 'cursor-default'}`}
+                        className={`inline-flex items-center gap-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                          widget.sortable ? 'cursor-pointer hover:text-amber-600 dark:hover:text-amber-400' : 'cursor-default'
+                        }`}
                       >
                         <span>{colName}</span>
                         {isSorted &&
@@ -271,7 +275,7 @@ export const TableWidget: React.FC<Props> = ({ widget }) => {
                 })}
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-100 dark:divide-stone-800/60">
+            <tbody className="divide-y divide-[var(--border-hairline)]">
               {queried.pagedRows.map((row, rIdx) => (
                 <tr
                   key={rIdx}
@@ -309,7 +313,7 @@ export const TableWidget: React.FC<Props> = ({ widget }) => {
       {/* Pagination Footer */}
       {queried.totalPages > 1 && (
         <div className={WIDGET_FOOTER_CLASS}>
-          <span className="text-[11px] font-mono tabular-nums text-stone-500 dark:text-stone-400">
+          <span className="text-[11px] tabular-nums text-stone-500 dark:text-stone-400">
             Page {queried.safePage} of {queried.totalPages}
           </span>
           <div className="flex items-center gap-1.5">

@@ -75,7 +75,7 @@ const TEMPLATES: StudioTemplate[] = [
     id: 'kanban',
     name: 'Kanban Board',
     category: 'productivity',
-    badge: 'New · Productivity',
+    badge: 'Productivity',
     icon: Kanban,
     description: 'Multi-column workflow board with card creation, inline editing, priority labels, and column movement.',
     defaultPrompt:
@@ -200,7 +200,7 @@ const TEMPLATES: StudioTemplate[] = [
     id: 'data_explorer',
     name: 'Data Explorer',
     category: 'data',
-    badge: 'New · Data',
+    badge: 'Data',
     icon: Database,
     description: 'Toggleable table and chart views with automatic numeric summary stats (count, min, max, avg, sum) and CSV export.',
     defaultPrompt:
@@ -225,7 +225,7 @@ const TEMPLATES: StudioTemplate[] = [
     id: 'quiz',
     name: 'Quiz Engine',
     category: 'learning',
-    badge: 'New · Learning',
+    badge: 'Learning',
     icon: Award,
     description: 'Multi-question assessment with single/multiple answers, instant explanations, score tracking, and shuffle retry.',
     defaultPrompt:
@@ -264,7 +264,7 @@ const TEMPLATES: StudioTemplate[] = [
     id: 'flashcard',
     name: 'Flashcard Deck',
     category: 'learning',
-    badge: 'New · Learning',
+    badge: 'Learning',
     icon: BookOpen,
     description: 'Front/back flip cards with hints, shuffle, learned vs needs-review tracking, and mastery filters.',
     defaultPrompt:
@@ -432,9 +432,9 @@ export const WidgetCreatorModal: React.FC<WidgetCreatorModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/50 backdrop-blur-xs">
-      <div className="relative w-full max-w-5xl max-h-[92vh] bg-[#FBFBFA] dark:bg-[#1a1a18] border border-stone-200 dark:border-stone-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+      <div className="relative w-full max-w-5xl max-h-[92dvh] bm-canvas border border-[var(--border-strong)] rounded-2xl shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between gap-3 bg-white dark:bg-[#20201e]">
+        <div className="px-5 py-3.5 border-b border-[var(--border-hairline)] flex items-center justify-between gap-3 bm-card">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-amber-400/20 border border-amber-400/40 flex items-center justify-center shrink-0">
               <Sparkles className="w-4 h-4 text-amber-500" />
@@ -451,7 +451,7 @@ export const WidgetCreatorModal: React.FC<WidgetCreatorModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer"
+            className="p-2 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
             aria-label="Close Widget Studio"
           >
             <X className="w-4 h-4" />
@@ -459,14 +459,14 @@ export const WidgetCreatorModal: React.FC<WidgetCreatorModalProps> = ({
         </div>
 
         {/* Category Filter Tabs & Search */}
-        <div className="px-5 py-2.5 border-b border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40 flex flex-wrap items-center justify-between gap-2">
+        <div className="px-5 py-2.5 border-b border-[var(--border-hairline)] bg-stone-50/70 dark:bg-stone-900/40 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
             {CATEGORY_TABS.map(tab => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setCategoryFilter(tab.id)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                   categoryFilter === tab.id
                     ? 'bg-amber-400 text-stone-950 font-semibold'
                     : 'text-stone-600 dark:text-stone-300 hover:bg-stone-200/70 dark:hover:bg-stone-800'
@@ -485,7 +485,7 @@ export const WidgetCreatorModal: React.FC<WidgetCreatorModalProps> = ({
               onChange={e => setSearchQuery(e.target.value)}
               placeholder="Search 13 widgets…"
               aria-label="Search widget catalog"
-              className="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-xs text-stone-900 dark:text-stone-100 outline-none focus:border-amber-400"
+              className="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-xs text-stone-900 dark:text-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
             />
           </div>
         </div>
@@ -493,7 +493,7 @@ export const WidgetCreatorModal: React.FC<WidgetCreatorModalProps> = ({
         {/* Body */}
         <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 min-h-0">
           {/* Left Catalog */}
-          <div className="lg:col-span-5 border-b lg:border-b-0 lg:border-r border-stone-200 dark:border-stone-800 p-3.5 space-y-2 overflow-y-auto max-h-[300px] lg:max-h-none bg-stone-50/40 dark:bg-stone-900/20">
+          <div className="lg:col-span-5 border-b lg:border-b-0 lg:border-r border-[var(--border-hairline)] p-3.5 space-y-2 overflow-y-auto max-h-[300px] lg:max-h-none bg-stone-50/40 dark:bg-stone-900/20 min-h-0">
             {filteredTemplates.length === 0 ? (
               <div className="py-10 text-center space-y-2">
                 <p className="text-xs font-medium text-stone-600 dark:text-stone-300">
@@ -505,7 +505,7 @@ export const WidgetCreatorModal: React.FC<WidgetCreatorModalProps> = ({
                     setSearchQuery('');
                     setCategoryFilter('all');
                   }}
-                  className="px-3 py-1 rounded-lg border border-stone-200 dark:border-stone-700 text-xs text-stone-600 dark:text-stone-300 cursor-pointer"
+                  className="px-3 py-1 rounded-lg border border-stone-200 dark:border-stone-700 text-xs text-stone-600 dark:text-stone-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                 >
                   Clear filters
                 </button>
@@ -519,9 +519,9 @@ export const WidgetCreatorModal: React.FC<WidgetCreatorModalProps> = ({
                     key={tpl.id}
                     type="button"
                     onClick={() => handleSelectTemplate(tpl)}
-                    className={`w-full p-3 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-2.5 ${
+                    className={`w-full p-3 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                       isSelected
-                        ? 'bg-white dark:bg-[#252522] border-amber-400 shadow-xs'
+                        ? 'bm-card border-amber-400 shadow-xs'
                         : 'bg-white/60 dark:bg-stone-900/50 border-stone-200/80 dark:border-stone-800 hover:border-stone-300 dark:hover:border-stone-700'
                     }`}
                   >
@@ -539,7 +539,7 @@ export const WidgetCreatorModal: React.FC<WidgetCreatorModalProps> = ({
                         <span className="text-xs font-semibold text-stone-900 dark:text-stone-100 truncate">
                           {tpl.name}
                         </span>
-                        <span className="text-[10px] font-mono text-stone-400 shrink-0">
+                        <span className="text-[11px] text-stone-400 shrink-0">
                           {tpl.badge}
                         </span>
                       </div>
@@ -554,14 +554,15 @@ export const WidgetCreatorModal: React.FC<WidgetCreatorModalProps> = ({
           </div>
 
           {/* Right Live Interactive Preview & Prompt Builder */}
-          <div className="lg:col-span-7 p-4 sm:p-5 space-y-4 overflow-y-auto">
+          <div className="lg:col-span-7 p-4 sm:p-5 space-y-4 overflow-y-auto min-h-0">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+              <div className="flex items-center gap-2 text-xs">
+                <span className="font-semibold text-stone-900 dark:text-stone-100">
                   Live Interactive Preview
                 </span>
-                <span className="px-2 py-0.5 rounded-md border border-amber-300/80 dark:border-amber-700/70 bg-amber-50/70 dark:bg-amber-950/30 text-[10px] font-mono text-amber-800 dark:text-amber-300">
-                  Sample Preview Data
+                <span className="text-stone-400">·</span>
+                <span className="text-amber-600 dark:text-amber-400 font-medium">
+                  Sample data
                 </span>
               </div>
               <span className="text-[11px] font-mono text-stone-400">
@@ -583,10 +584,10 @@ export const WidgetCreatorModal: React.FC<WidgetCreatorModalProps> = ({
             {/* Custom Prompt Builder */}
             <form
               onSubmit={handleGenerateInChat}
-              className="p-3.5 rounded-xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#20201e] space-y-2.5"
+              className="p-3.5 rounded-xl bm-card space-y-2.5"
             >
               <div className="space-y-1">
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
                   Custom Topic or Data (Optional)
                 </label>
                 <input
@@ -594,19 +595,19 @@ export const WidgetCreatorModal: React.FC<WidgetCreatorModalProps> = ({
                   value={customTopic}
                   onChange={e => setCustomTopic(e.target.value)}
                   placeholder={`e.g. "PostgreSQL indexing study deck" or "Q3 budget allocation"`}
-                  className="w-full px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-800/60 text-xs text-stone-900 dark:text-stone-100 outline-none focus:border-amber-400"
+                  className="w-full px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-800/60 text-xs text-stone-900 dark:text-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
                   Prompt to Send to Brahmāstra
                 </label>
                 <textarea
                   rows={2}
                   value={promptInput}
                   onChange={e => setPromptInput(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-800/60 text-xs text-stone-900 dark:text-stone-100 outline-none focus:border-amber-400 resize-none"
+                  className="w-full px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-800/60 text-xs text-stone-900 dark:text-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 resize-none"
                 />
               </div>
 
@@ -614,13 +615,13 @@ export const WidgetCreatorModal: React.FC<WidgetCreatorModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-3 py-1.5 rounded-xl border border-stone-200 dark:border-stone-700 text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl border border-stone-200 dark:border-stone-700 text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-semibold cursor-pointer shadow-2xs"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-semibold cursor-pointer shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>Generate in Chat</span>

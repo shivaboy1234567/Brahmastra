@@ -20,6 +20,7 @@ import {
   WIDGET_BTN_SECONDARY,
   WIDGET_CARD_CLASS,
   WIDGET_FOOTER_CLASS,
+  WIDGET_INPUT_CLASS,
   WidgetEmptyState,
   WidgetHeader,
 } from './WidgetShell.tsx';
@@ -148,23 +149,33 @@ export const DataExplorerWidget: React.FC<Props> = ({
         meta={`${queried.filteredRows.length} / ${widget.rows.length} rows`}
         actions={
           <>
-            <button
-              type="button"
-              onClick={() => setViewMode('table')}
-              className={`${WIDGET_BTN_SECONDARY} ${viewMode === 'table' ? 'border-amber-400 text-amber-700 dark:text-amber-300' : ''}`}
-            >
-              <TableIcon className="w-3.5 h-3.5" />
-              <span>Table</span>
-            </button>
-            <button
-              type="button"
-              disabled={numericColIndices.length === 0}
-              onClick={() => setViewMode('chart')}
-              className={`${WIDGET_BTN_SECONDARY} ${viewMode === 'chart' ? 'border-amber-400 text-amber-700 dark:text-amber-300' : ''}`}
-            >
-              <BarChart3 className="w-3.5 h-3.5" />
-              <span>Chart</span>
-            </button>
+            <div className="inline-flex items-center rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                  viewMode === 'table'
+                    ? 'bg-amber-400 text-stone-950 font-semibold'
+                    : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white'
+                }`}
+              >
+                <TableIcon className="w-3.5 h-3.5" />
+                <span>Table</span>
+              </button>
+              <button
+                type="button"
+                disabled={numericColIndices.length === 0}
+                onClick={() => setViewMode('chart')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                  viewMode === 'chart'
+                    ? 'bg-amber-400 text-stone-950 font-semibold'
+                    : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white'
+                }`}
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                <span>Chart</span>
+              </button>
+            </div>
             <button type="button" onClick={handleExportCsv} className={WIDGET_BTN_SECONDARY}>
               <Download className="w-3.5 h-3.5" />
               <span>CSV</span>
@@ -174,7 +185,7 @@ export const DataExplorerWidget: React.FC<Props> = ({
       />
 
       {/* Search + Numeric Metric Selector */}
-      <div className="px-4 py-2.5 border-b border-stone-100 dark:border-stone-800/70 flex flex-wrap items-center gap-2">
+      <div className="px-4 py-2.5 border-b border-[var(--border-hairline)] flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[160px]">
           <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
@@ -186,7 +197,7 @@ export const DataExplorerWidget: React.FC<Props> = ({
             }}
             placeholder="Search records…"
             aria-label="Search dataset"
-            className="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/50 text-xs text-stone-900 dark:text-stone-100 outline-none focus:border-amber-400"
+            className={`${WIDGET_INPUT_CLASS} w-full pl-8 bg-stone-50/70 dark:bg-stone-800/50`}
           />
         </div>
 
@@ -195,7 +206,7 @@ export const DataExplorerWidget: React.FC<Props> = ({
             value={selectedMetricCol}
             onChange={e => setSelectedMetricCol(Number(e.target.value))}
             aria-label="Numeric metric column"
-            className="px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-xs text-stone-700 dark:text-stone-200 outline-none"
+            className={WIDGET_INPUT_CLASS}
           >
             {numericColIndices.map(idx => (
               <option key={idx} value={idx}>
@@ -210,7 +221,7 @@ export const DataExplorerWidget: React.FC<Props> = ({
             value={selectedLabelCol}
             onChange={e => setSelectedLabelCol(Number(e.target.value))}
             aria-label="Chart label column"
-            className="px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-xs text-stone-700 dark:text-stone-200 outline-none"
+            className={WIDGET_INPUT_CLASS}
           >
             {widget.columns.map((c, idx) => (
               <option key={idx} value={idx}>
@@ -223,33 +234,33 @@ export const DataExplorerWidget: React.FC<Props> = ({
 
       {/* Grounded Summary Stats Strip */}
       {activeStats && (
-        <div className="px-4 py-2 border-b border-stone-100 dark:border-stone-800/70 bg-stone-50/60 dark:bg-stone-800/25 grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+        <div className="px-4 py-2.5 border-b border-[var(--border-hairline)] bg-stone-50/60 dark:bg-stone-800/25 grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
           <div>
-            <span className="text-[10px] text-stone-400 block">Count</span>
+            <span className="text-[11px] text-stone-400 block">Count</span>
             <span className="font-mono tabular-nums font-semibold text-stone-800 dark:text-stone-100">
               {activeStats.count}
             </span>
           </div>
           <div>
-            <span className="text-[10px] text-stone-400 block">Min</span>
+            <span className="text-[11px] text-stone-400 block">Min</span>
             <span className="font-mono tabular-nums font-semibold text-stone-800 dark:text-stone-100">
               {activeStats.min.toLocaleString(undefined, { maximumFractionDigits: 2 })}
             </span>
           </div>
           <div>
-            <span className="text-[10px] text-stone-400 block">Max</span>
+            <span className="text-[11px] text-stone-400 block">Max</span>
             <span className="font-mono tabular-nums font-semibold text-stone-800 dark:text-stone-100">
               {activeStats.max.toLocaleString(undefined, { maximumFractionDigits: 2 })}
             </span>
           </div>
           <div>
-            <span className="text-[10px] text-stone-400 block">Average</span>
+            <span className="text-[11px] text-stone-400 block">Average</span>
             <span className="font-mono tabular-nums font-semibold text-stone-800 dark:text-stone-100">
               {activeStats.avg.toLocaleString(undefined, { maximumFractionDigits: 2 })}
             </span>
           </div>
           <div>
-            <span className="text-[10px] text-stone-400 block">Sum</span>
+            <span className="text-[11px] text-stone-400 block">Sum</span>
             <span className="font-mono tabular-nums font-semibold text-stone-800 dark:text-stone-100">
               {activeStats.sum.toLocaleString(undefined, { maximumFractionDigits: 2 })}
             </span>
@@ -266,14 +277,14 @@ export const DataExplorerWidget: React.FC<Props> = ({
           onAction={() => setSearchQuery('')}
         />
       ) : viewMode === 'chart' ? (
-        <div className="p-4 space-y-2">
+        <div className="p-4 space-y-2.5">
           {chartPoints.length === 0 ? (
             <WidgetEmptyState
               title="No numeric rows to chart"
               description="Switch back to Table view or select a numeric column."
             />
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {chartPoints.map((pt, idx) => {
                 const widthPct = Math.max(2, Math.round((Math.max(0, pt.value) / chartMax) * 100));
                 return (
@@ -301,14 +312,14 @@ export const DataExplorerWidget: React.FC<Props> = ({
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-stone-100/80 dark:bg-stone-800/70 border-b border-stone-200 dark:border-stone-700">
+            <thead className="bg-stone-100/80 dark:bg-stone-800/70 border-b border-[var(--border-hairline)]">
               <tr>
                 {widget.columns.map((col, idx) => (
                   <th key={idx} className="px-3.5 py-2.5 font-semibold text-stone-800 dark:text-stone-200 whitespace-nowrap">
                     <button
                       type="button"
                       onClick={() => handleSort(idx)}
-                      className="inline-flex items-center gap-1 cursor-pointer hover:text-amber-600"
+                      className="inline-flex items-center gap-1 cursor-pointer hover:text-amber-600 dark:hover:text-amber-400 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                     >
                       <span>{col}</span>
                       {sortColIdx === idx &&
@@ -322,7 +333,7 @@ export const DataExplorerWidget: React.FC<Props> = ({
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-100 dark:divide-stone-800/60">
+            <tbody className="divide-y divide-[var(--border-hairline)]">
               {queried.pagedRows.map((row, rIdx) => (
                 <tr key={rIdx} className="hover:bg-stone-50/70 dark:hover:bg-stone-800/35">
                   {widget.columns.map((_, cIdx) => (
@@ -352,7 +363,7 @@ export const DataExplorerWidget: React.FC<Props> = ({
               >
                 Prev
               </button>
-              <span className="text-[11px] font-mono tabular-nums text-stone-400">
+              <span className="text-[11px] tabular-nums text-stone-500 dark:text-stone-400">
                 {queried.safePage}/{queried.totalPages}
               </span>
               <button

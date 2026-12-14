@@ -12,6 +12,7 @@ import {
   WIDGET_BTN_SECONDARY,
   WIDGET_CARD_CLASS,
   WIDGET_FOOTER_CLASS,
+  WIDGET_INPUT_CLASS,
   WidgetEmptyState,
   WidgetHeader,
 } from './WidgetShell.tsx';
@@ -65,7 +66,6 @@ export const FormWidget: React.FC<Props> = ({
 
   useEffect(() => {
     if (!widget.persistState) return;
-    // Strip any sensitive field values before saving to browser storage
     const safeValues: Record<string, string | number | boolean> = {};
     for (const field of widget.fields) {
       if (!isSensitiveFieldKey(field.id) && !isSensitiveFieldKey(field.label)) {
@@ -178,7 +178,7 @@ export const FormWidget: React.FC<Props> = ({
                   id={`form_${widgetId}_${field.id}`}
                   value={String(val ?? '')}
                   onChange={e => setValues(prev => ({ ...prev, [field.id]: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-xs text-stone-900 dark:text-stone-100 outline-none focus:border-amber-400"
+                  className={`${WIDGET_INPUT_CLASS} w-full rounded-xl min-h-[38px]`}
                 >
                   <option value="">Select…</option>
                   {(field.options || []).map(opt => (
@@ -210,7 +210,7 @@ export const FormWidget: React.FC<Props> = ({
                   ))}
                 </div>
               ) : field.type === 'checkbox' ? (
-                <label className="flex items-center gap-2 text-xs text-stone-700 dark:text-stone-200 cursor-pointer">
+                <label className="flex items-center gap-2 text-xs text-stone-700 dark:text-stone-200 cursor-pointer min-h-[30px]">
                   <input
                     type="checkbox"
                     checked={Boolean(val)}
@@ -247,7 +247,7 @@ export const FormWidget: React.FC<Props> = ({
                   placeholder={field.placeholder}
                   value={String(val ?? '')}
                   onChange={e => setValues(prev => ({ ...prev, [field.id]: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-xs text-stone-900 dark:text-stone-100 outline-none focus:border-amber-400"
+                  className={`${WIDGET_INPUT_CLASS} w-full rounded-xl min-h-[38px]`}
                 />
               )}
 

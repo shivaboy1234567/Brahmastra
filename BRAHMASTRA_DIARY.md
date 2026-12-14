@@ -67,11 +67,22 @@ Whenever modifying, debugging, or extending Brahmāstra, follow this workflow st
 │   ├── lib/
 │   │   ├── firebase.ts              # Firebase app/auth/Firestore init & error wrapper
 │   │   ├── chatStorage.ts           # Dual localStorage + Firestore persistence & title generation
-│   │   └── safeFormula.ts           # Recursive-descent math expression evaluator (no eval/Function)
+│   │   ├── fileUpload.ts            # UTF-8 upload validation & structural inspection
+│   │   ├── safeFormula.ts           # Recursive-descent math expression evaluator (no eval/Function)
+│   │   ├── svgSanitizer.ts          # Allowlist lexical XML/SVG sanitizer
+│   │   ├── models/
+│   │   │   └── catalog.ts           # Curated 12-model NIM catalog, publishers, tiers & effort params
+│   │   └── widgets/                 # Typed widget contracts, validator, registry, persistence & helpers
 │   ├── types/
 │   │   └── chat.ts                  # Shared TypeScript models & EFFORT_OPTIONS
+│   ├── assistant/
+│   │   ├── capabilities.ts          # Unified 8-capability router
+│   │   └── context.ts               # Smart context compression & anchor preservation
 │   ├── server/
-│   │   ├── modelTester.ts           # 20-model NVIDIA NIM catalog, endpoint alias resolver, probe & health cache
+│   │   ├── auth.ts                  # Firebase ID token verification middleware
+│   │   ├── rateLimit.ts             # Sliding-window rate limiter
+│   │   ├── tools.ts                 # Bounded tool registry (web_search, safe_calculator, inspect_uploaded_files)
+│   │   ├── modelTester.ts           # 12-model NIM health cache, /v1/models sync, dry probe & diagnostics
 │   │   └── search.ts                # Search trigger heuristic, query extractor, DuckDuckGo + Wikipedia scraper
 │   ├── skills/
 │   │   ├── types.ts                 # SkillManifest & SkillDefinition interfaces
@@ -86,13 +97,15 @@ Whenever modifying, debugging, or extending Brahmāstra, follow this workflow st
 │   └── components/
 │       ├── LandingPage.tsx          # Public unauthenticated marketing/sign-in page + API setup modal
 │       ├── ChatWorkspace.tsx        # Main authenticated layout, SSE stream client, health polling & state hub
-│       ├── Navbar.tsx               # Top bar, NVIDIA NIM model selector dropdown, Show Work / theme / new chat
+│       ├── Navbar.tsx               # Top bar, ModelSelector host, Show Work / theme / new chat
+│       ├── ModelSelector.tsx        # Searchable, filterable model catalog popover + diagnostics trigger
 │       ├── Sidebar.tsx              # Collapsible history rail, search, pinned Library, inline rename, profile menu
 │       ├── ChatComposer.tsx         # Auto-resizing input, effort picker, web search toggle, mobile '+' sheet, voice, file chips
 │       ├── MessageItem.tsx          # User/assistant renderer, <think>/<thought> parser, Show Work, markdown & widget mount
 │       ├── ShowWorkTimeline.tsx     # Collapsible live backend step timeline & stopwatch
-│       ├── InteractiveWidget.tsx    # Runtime renderer for 9 widget types (checklist, diagram, progressive, table, svg, chart, calculator, form, buttons)
-│       └── WidgetCreatorModal.tsx   # Modal with 9 hardcoded template previews & prompt insertion
+│       ├── InteractiveWidget.tsx    # Error boundary, registry dispatch & fallback card for all 13 widgets
+│       ├── WidgetCreatorModal.tsx   # Widget Studio modal with 13 template previews & prompt insertion
+│       └── widgets/                 # Shared WidgetShell + 13 modular interactive widget components
 └── tests/
     └── smoke.test.ts                # 36 automated unit/integration/static tests across 9 suites
 ```
@@ -179,10 +192,10 @@ flowchart TB
   - **Environment mode:**
     - `NODE_ENV !== 'production'`: creates Vite dev server (`middlewareMode: true`, `appType: 'spa'`, `hmr: false`) and mounts `app.use(vite.middlewares)`.
     - `NODE_ENV === 'production'`: serves `dist/` via `express.static` and falls back `app.get('*')` to `dist/index.html`.
-  - **Startup Side Effect:** After `app.listen`, if `NVIDIA_API_KEY` is non-empty, schedules `performLightweightStartupCheck(apiKey, baseUrl, defaultModel)` after 1000ms to probe **only** the default model (`process.env.NVIDIA_MODEL || 'meta/llama-3.3-70b-instruct'`) rather than all 20 models.
+  - **Startup Side Effect:** After `app.listen`, launches a non-blocking `syncCatalogAvailabilityFromEndpoint(baseUrl)` against `GET /v1/models`; if `NVIDIA_API_KEY` is non-empty, also schedules `performLightweightStartupCheck(apiKey, baseUrl, defaultModel)` after 1000ms to probe the default model (`process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-lightning-30b-a3b'`).
 - **Environment Variables Used (Verified across codebase):**
   - `NVIDIA_API_KEY` — Required for `/api/chat`, `/api/models/test`, and startup probe. Read only on server.
-  - `NVIDIA_MODEL` — Optional override for default model (falls back to `meta/llama-3.3-70b-instruct`).
+  - `NVIDIA_MODEL` — Optional override for default model (falls back to `nvidia/nemotron-3.5-lightning-30b-a3b`).
   - `NVIDIA_BASE_URL` — Optional override for NVIDIA API base URL (falls back to `https://integrate.api.nvidia.com/v1`).
   - `PORT` — Optional server port (falls back to `3000`).
   - `NODE_ENV` — Switches between Vite middleware dev mode and `dist/` static production mode.
@@ -249,23 +262,21 @@ flowchart TB
 ---
 
 ### 3.5 Model Catalog, Health Diagnostics & Smart Fallback
-- **Files:** `src/server/modelTester.ts`, `server.ts` (`/api/health`, `/api/models/health`, `/api/models/test`), `src/components/Navbar.tsx`, `src/components/ChatWorkspace.tsx`
-- **Model Registry (`NVIDIA_NIM_FREE_MODELS` / `TARGET_MODELS`):**
-  - Exactly **20 models** (verified by `tests/smoke.test.ts`):
-    - **15 Chat models:** `meta/llama-3.3-70b-instruct` (default), `moonshotai/kimi-k2.6`, `deepseek-ai/deepseek-v4.1-flash`, `nvidia/nemotron-3.5-lightning-30b-a3b`, `google/gemma-4-31b-it`, `meta/muse-glimmer-30b`, `nvidia/nemotron-3-super-120b-a12b`, `nvidia/nemotron-3-ultra-550b-a55b`, `openai/gpt-oss-20b`, `poolside/laguna-xs-2.1`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `meta/llama-3.2-90b-vision-instruct`, `meta/llama-3.2-11b-vision-instruct`, `google/diffusiongemma-26b-a4b-it`, `nvidia/nemotron-3-nano-30b-a3b`.
-    - **5 Specialized models:** `nvidia/nemotron-voicechat`, `nvidia/nemotron-3-embed-1b`, `nvidia/nemotron-3.5-content-safety`, `nvidia/riva-translate-4b-instruct-v2`, `nvidia/cosmos3-nano-reasoner`.
-  - **Alias Mapping (`resolveModelEndpoint`):**
-    - `moonshotai/kimi-k3` → `moonshotai/kimi-k2.6`
-    - `deepseek-ai/deepseek-v4-flash` → `deepseek-ai/deepseek-v4.1-flash`
+- **Files:** `src/lib/models/catalog.ts`, `src/server/modelTester.ts`, `server.ts` (`/api/health`, `/api/models/health`, `/api/models/test`), `src/components/Navbar.tsx`, `src/components/ModelSelector.tsx`, `src/components/ChatWorkspace.tsx`
+- **Curated Model Catalog (`MODEL_CATALOG` / `TARGET_MODELS`):**
+  - Exactly **12 live-catalog-verified models** with accurate publisher attribution (`NVIDIA`, `MiniMax`, `Z.ai`, `Moonshot AI`, `Mistral AI`, `Poolside`, `Google`):
+    - **Default:** `nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA · Fast · 1M ctx)
+    - **NVIDIA:** `nvidia/nemotron-3.5-super-vl-120b-a12b` (Multimodal · 1M ctx), `nvidia/nemotron-3-ultra-550b-a55b` (1M ctx), `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (Multimodal/Reasoning), `nvidia/nemotron-3.5-bolt-e4b` (Fast/Tools)
+    - **Partner Publishers on NIM:** `minimaxai/minimax-m3.1-flash` (MiniMax), `z-ai/glm-5.3-flash` (Z.ai), `moonshotai/kimi-k3.1-pro` (Moonshot AI), `mistralai/mistral-large-4-1t-a52b` (Mistral AI), `poolside/laguna-xs-2.1` (Poolside), `google/gemma-3-12b-it` (Google), `google/gemma-3-4b-it` (Google)
+  - **Model-Aware Parameters (`getEffectiveRequestParams`):** Computes bounded `temperature`, `max_tokens`, and optional `top_p` per model and effort level (`low`, `mid`, `high`, `max`).
 - **Probe Mechanics (`probeSingleModel` & `testAllModels`):**
-  - Sends a dry `POST /chat/completions` probe (`content: '1'`, `max_tokens: 2`, `stream: true`, `timeoutMs = 5000`), immediately cancels response body after reading status/headers.
+  - Cold-start status is strictly `'unverified'` until checked (`syncCatalogAvailabilityFromEndpoint` verifies `/v1/models` presence via `catalogVerified`, while `probeSingleModel` sends a dry `POST /chat/completions` probe with `max_tokens: 2`, `stream: true`, `timeoutMs = 5000`).
   - Classifies status codes accurately: `200 → online`, `400 → offline`, `401 → unauthorized`, `403 → forbidden`, `404 → not_found`, `410 → retired`, `429 → rate_limited` (parses `Retry-After`), `>=500 → server_error`, abort → `timeout`, network error → `offline`.
-  - `testAllModels` runs a **worker pool of concurrency 3** with **50ms pacing** per probe and **single-flight deduplication** (`activeDiagnosticsPromise`) so concurrent calls to `POST /api/models/test` share the active scan.
-- **Client Integration (`ChatWorkspace.tsx` + `Navbar.tsx`):**
-  - Polls `GET /api/health` and `GET /api/models/health` every 15 seconds (and on `selectedModel` change).
-  - User-triggered `"Test all"` in `Navbar` calls `POST /api/models/test`, then polls `GET /api/models/health` every 2s up to 45 times (90s max) until `data.isTesting === false`.
-  - `Navbar` sorts `online` models first by lowest `latencyMs`.
-  - **Smart Fallback:** `ChatWorkspace` only auto-switches `selectedModel` to the fastest `online` model if the current model's health status is in `['retired', 'not_found', 'offline']`. Temporary states (`rate_limited`, `timeout`, `server_error`, `unauthorized`) do **not** hijack the user's model selection; `rate_limited` renders an informative banner with a manual switch link.
+  - `testAllModels` runs a **worker pool of concurrency 3** with **50ms pacing** per probe and **single-flight deduplication** (`activeDiagnosticsPromise`).
+- **Client Integration (`ChatWorkspace.tsx` + `ModelSelector.tsx`):**
+  - `ModelSelector.tsx` provides instant search, publisher/tier/multimodal filters, capability/context chips, and live diagnostic status badges.
+  - User-triggered `"Test all"` calls `POST /api/models/test`, then polls `GET /api/models/health` every 2s up to 45 times until `data.isTesting === false`.
+  - **Smart Fallback:** `ChatWorkspace` only auto-switches `selectedModel` to the fastest `online` model if the current model's health status is in `['retired', 'not_found', 'offline']`. Temporary states (`rate_limited`, `timeout`, `server_error`, `unauthorized`) do **not** hijack selection.
   - Selected model persists in `localStorage` under `brahmastra_last_model`.
 
 ---
@@ -595,3 +606,15 @@ Verified directly in `/app/applet`:
      - Added Pro widget schemas and non-fabrication rules into `compileSkillsSystemPrompt()`.
 - **Verification:** Updated `tests/smoke.test.ts` with Interactive Widgets Pro tests covering all 13 schemas, validation/fallbacks, scoped persistence, formula safety, CSV escaping, quiz scoring, allowlist SVG sanitization, and prompt directives.
 
+### 2026-12-09 — Complete UI, Interactive Widget & AI Model Upgrade
+- **Summary of Changes:**
+  1. **Design System & Responsive Workspace (`index.html`, `src/index.css`, `Navbar.tsx`, `Sidebar.tsx`, `ChatComposer.tsx`, `ChatWorkspace.tsx`, `MessageItem.tsx`, `ShowWorkTimeline.tsx`, `LandingPage.tsx`, `WidgetCreatorModal.tsx`):**
+     - Defined structured surface/border/accent CSS design tokens (`bm-*`) preserving the obsidian dark aesthetic and gold accent while eliminating clipped `h-full` scroll containers (`min-h-0`) and giving long messages/widgets generous bottom clearance above the composer.
+     - Reserved monospace strictly for code blocks, model identifiers, formulas, and tabular numeric metrics; added consistent keyboard `focus-visible` outlines across interactive controls.
+  2. **Shared Widget Design System & 13 Widget Upgrades (`src/components/widgets/WidgetShell.tsx` + all 13 `src/components/widgets/*.tsx`):**
+     - Added shared `WIDGET_INPUT_CLASS` and refined `.bm-card` / `.bm-popover` rendering so header/footer controls and dropdowns (such as `TableWidget` column picker) never clip inside card bounds.
+     - Removed nested `max-h-96 overflow-y-auto` scroll traps in `ChecklistWidget`, unified metadata tokens (`·`-separated unboxed labels), added `KanbanWidget` drag-over highlight (`dragOverColId`), and aligned segmented tabs in `DataExplorerWidget`.
+  3. **Curated Live-Catalog-Verified Model Upgrade (`src/lib/models/catalog.ts`, `src/components/ModelSelector.tsx`, `src/server/modelTester.ts`, `server.ts`, `src/types/chat.ts`):**
+     - Audited candidate models directly against `https://integrate.api.nvidia.com/v1/models` and curated 12 verified models (`DEFAULT_MODEL_ID = 'nvidia/nemotron-3.5-lightning-30b-a3b'`, `nvidia/nemotron-3.5-super-vl-120b-a12b`, `nvidia/nemotron-3-ultra-550b-a55b`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `nvidia/nemotron-3.5-bolt-e4b`, `minimaxai/minimax-m3.1-flash`, `z-ai/glm-5.3-flash`, `moonshotai/kimi-k3.1-pro`, `mistralai/mistral-large-4-1t-a52b`, `poolside/laguna-xs-2.1`, `google/gemma-3-12b-it`, `google/gemma-3-4b-it`).
+     - Replaced fake initial `'online'` / `'checking'` states with honest `'unverified'` cold-start status, added non-blocking `GET /v1/models` `catalogVerified` sync, and wired `getEffectiveRequestParams(model, effort)` into `/api/chat`.
+- **Verification Snapshot:** Verified model catalog against live `GET https://integrate.api.nvidia.com/v1/models`; live `/chat/completions` streaming inference requires `NVIDIA_API_KEY` at runtime. Updated `tests/smoke.test.ts`, `README.md`, and `.env.example`.

@@ -8,6 +8,7 @@ import {
   WIDGET_BTN_SECONDARY,
   WIDGET_CARD_CLASS,
   WIDGET_FOOTER_CLASS,
+  WIDGET_INPUT_CLASS,
   WidgetHeader,
 } from './WidgetShell.tsx';
 import type { WidgetRuntimeContextProps } from './widgetProps.ts';
@@ -141,7 +142,6 @@ export const CalculatorWidget: React.FC<Props> = ({
       };
     }
 
-    // Custom formula + multiple outputs
     const outputs =
       widget.outputs && widget.outputs.length > 0
         ? widget.outputs
@@ -230,7 +230,6 @@ export const CalculatorWidget: React.FC<Props> = ({
       />
 
       <div className="p-4 space-y-4">
-        {/* Live Controls (Slider + Direct Numeric Field) */}
         <div className="space-y-3">
           {activeInputs.map(inp => {
             const val = values[inp.id] ?? inp.min;
@@ -250,7 +249,7 @@ export const CalculatorWidget: React.FC<Props> = ({
                       step={inp.step}
                       value={val}
                       onChange={e => updateValue(inp.id, Number(e.target.value), inp.min, inp.max)}
-                      className="w-24 px-2 py-1 rounded-md border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-right font-mono tabular-nums text-xs text-stone-900 dark:text-stone-100 outline-none focus:border-amber-400"
+                      className={`${WIDGET_INPUT_CLASS} w-24 text-right font-mono tabular-nums`}
                     />
                     {inp.suffix && <span className="text-stone-400 font-mono">{inp.suffix}</span>}
                   </div>
@@ -263,15 +262,14 @@ export const CalculatorWidget: React.FC<Props> = ({
                   value={val}
                   aria-label={`${inp.label} slider`}
                   onChange={e => updateValue(inp.id, Number(e.target.value), inp.min, inp.max)}
-                  className="w-full accent-amber-500 cursor-pointer"
+                  className="w-full accent-amber-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
                 />
               </div>
             );
           })}
         </div>
 
-        {/* Result Readout */}
-        <div className="p-3.5 rounded-xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/80 dark:border-stone-700/80 space-y-2.5">
+        <div className="p-3.5 rounded-xl bm-surface-subtle space-y-2.5">
           <div className="flex items-baseline justify-between gap-3 flex-wrap">
             <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
               {computedSummary.primaryLabel}
@@ -281,7 +279,7 @@ export const CalculatorWidget: React.FC<Props> = ({
             </span>
           </div>
           {computedSummary.metrics.length > 0 && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 border-t border-stone-200/70 dark:border-stone-700/60">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2.5 border-t border-[var(--border-hairline)]">
               {computedSummary.metrics.map((m, idx) => (
                 <div key={idx}>
                   <p className="text-[11px] text-stone-400">{m.label}</p>
@@ -296,7 +294,7 @@ export const CalculatorWidget: React.FC<Props> = ({
       </div>
 
       <div className={WIDGET_FOOTER_CLASS}>
-        <span className="text-[11px] font-mono text-stone-400">
+        <span className="text-[11px] font-mono text-stone-400 truncate max-w-[260px]">
           {widget.formula ? `Formula: ${widget.formula}` : 'Real-time formula computation'}
         </span>
         <button

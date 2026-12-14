@@ -85,7 +85,7 @@ export const QuestionsWidget: React.FC<Props> = ({
               key={opt.id}
               type="button"
               onClick={() => toggleOption(opt.id)}
-              className={`w-full p-3 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-2.5 ${
+              className={`w-full p-3 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                 showCorrectness
                   ? opt.isCorrect
                     ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-400'

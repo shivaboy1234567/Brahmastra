@@ -13,7 +13,12 @@ import {
   getIsTesting,
   getDiagnosticsProgress,
   performLightweightStartupCheck,
+  syncCatalogAvailabilityFromEndpoint,
 } from './src/server/modelTester.ts';
+import {
+  DEFAULT_MODEL_ID,
+  getEffectiveRequestParams,
+} from './src/lib/models/catalog.ts';
 import { ActivityEvent, EffortLevel } from './src/types/chat.ts';
 import {
   compileSkillsSystemPrompt,
@@ -39,7 +44,7 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
-const DEFAULT_MODEL = 'meta/llama-3.3-70b-instruct';
+const DEFAULT_MODEL = DEFAULT_MODEL_ID;
 
 app.use(express.json({ limit: '2mb' }));
 
@@ -58,7 +63,13 @@ app.get('/api/health', (_req: Request, res: Response) => {
     hasApiKey: hasKey,
     model,
     provider: 'NVIDIA NIM API',
-    availableModels: TARGET_MODELS.map(m => ({ id: m.id, name: m.name, category: m.category })),
+    availableModels: TARGET_MODELS.map(m => ({
+      id: m.id,
+      name: m.name,
+      publisher: m.publisher,
+      tier: m.tier,
+      category: m.category,
+    })),
   });
 });
 
@@ -451,12 +462,13 @@ app.post(
       // 6. Record genuine model selection
       const modelMatched = TARGET_MODELS.find(m => m.id === model || m.id === userModel);
       const modelName = modelMatched?.name || userModel.split('/')[1] || userModel;
+      const modelPublisher = modelMatched?.publisher || 'NVIDIA NIM';
       const modelStart = Date.now();
       emitActivity({
         id: `act_model_${modelStart}`,
         type: 'model_select',
         title: `Selected ${modelName}`,
-        detail: `NVIDIA NIM endpoint (${effort} reasoning effort)`,
+        detail: `${modelPublisher} via NVIDIA NIM (${effort} reasoning effort)`,
         status: 'completed',
         startTime: modelStart,
         completedTime: modelStart + 1,
@@ -488,14 +500,7 @@ Instructions for Web Results:
         ...builtContext.messages,
       ];
 
-      const effortConfig: Record<EffortLevel, { temperature: number; max_tokens: number }> = {
-        low: { temperature: 0.2, max_tokens: 3072 },
-        mid: { temperature: 0.6, max_tokens: 4096 },
-        high: { temperature: 0.8, max_tokens: 8192 },
-        max: { temperature: 1.0, max_tokens: 8192 },
-      };
-
-      const { temperature, max_tokens } = effortConfig[effort];
+      const { temperature, max_tokens, top_p } = getEffectiveRequestParams(model, effort);
 
       // 8. Request streaming chat completion from NVIDIA NIM API
       const nvidiaUrl = `${baseUrl.replace(/\/+$/, '')}/chat/completions`;
@@ -536,6 +541,7 @@ Instructions for Web Results:
             messages: formattedMessages,
             temperature,
             max_tokens,
+            ...(typeof top_p === 'number' ? { top_p } : {}),
             stream: true,
           }),
           signal: connectionController.signal,
@@ -789,6 +795,9 @@ async function startServer() {
     const apiKey = process.env.NVIDIA_API_KEY?.trim();
     const baseUrl = process.env.NVIDIA_BASE_URL || 'https://integrate.api.nvidia.com/v1';
     const defaultModel = process.env.NVIDIA_MODEL || DEFAULT_MODEL;
+
+    // Non-blocking catalog sync from /v1/models (safe fallback on self-hosted endpoints)
+    syncCatalogAvailabilityFromEndpoint(baseUrl).catch(() => {});
 
     if (apiKey) {
       setTimeout(() => {
