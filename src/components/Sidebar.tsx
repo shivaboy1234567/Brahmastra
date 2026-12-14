@@ -9,17 +9,18 @@ import {
   Share2,
   Check,
   X,
-  ChevronRight,
-  ChevronLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
   LogOut,
-  Sparkles,
   MessageSquare,
   Sun,
   Moon,
   Activity,
+  Settings,
 } from 'lucide-react';
 import { Conversation } from '../types/chat.ts';
 import { useAuth } from '../context/AuthContext.tsx';
+import { BrandMark } from './BrandMark.tsx';
 
 interface SidebarProps {
   conversations: Conversation[];
@@ -74,8 +75,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
         setIsProfileMenuOpen(false);
       }
     }
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setIsProfileMenuOpen(false);
+      }
+    }
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
   }, []);
 
   const handleStartEdit = (conv: Conversation, e: React.MouseEvent) => {
@@ -117,13 +127,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const now = new Date();
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const oneDayMs = 24 * 60 * 60 * 1000;
-  const startOfYesterday = startOfToday - oneDayMs;
-  const startOf7Days = startOfToday - 6 * oneDayMs;
+  const startOf7Days = startOfToday - 7 * oneDayMs;
 
   const groups: { title: string; items: Conversation[] }[] = [
     { title: 'Pinned', items: [] },
     { title: 'Today', items: [] },
-    { title: 'Yesterday', items: [] },
     { title: 'Previous 7 days', items: [] },
     { title: 'Older', items: [] },
   ];
@@ -136,12 +144,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const t = new Date(c.updatedAt || c.createdAt).getTime();
     if (t >= startOfToday) {
       groups[1].items.push(c);
-    } else if (t >= startOfYesterday) {
-      groups[2].items.push(c);
     } else if (t >= startOf7Days) {
-      groups[3].items.push(c);
+      groups[2].items.push(c);
     } else {
-      groups[4].items.push(c);
+      groups[3].items.push(c);
     }
   });
 
@@ -153,81 +159,89 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Mobile Backdrop */}
       {isOpen && (
         <div
-          className="fixed inset-0 bg-stone-900/35 dark:bg-black/65 z-40 md:hidden backdrop-blur-xs transition-opacity"
+          className="fixed inset-0 bg-black/35 dark:bg-black/65 z-40 md:hidden backdrop-blur-[2px] transition-opacity"
           onClick={onClose}
         />
       )}
 
-      {/* Sidebar Container */}
+      {/* Sidebar Container (~250px desktop width) */}
       <aside
-        className={`fixed md:static inset-y-0 left-0 z-50 bm-sidebar border-r flex flex-col transition-all duration-200 ease-out shrink-0 select-none shadow-xl md:shadow-none ${
-          isOpen ? 'translate-x-0 w-[84vw] max-w-xs sm:w-64' : '-translate-x-full md:translate-x-0'
-        } ${isCollapsed ? 'md:w-14' : 'md:w-64'}`}
+        aria-label="Conversation sidebar"
+        className={`fixed md:static inset-y-0 left-0 z-50 bm-sidebar border-r flex flex-col transition-[width,transform] duration-200 ease-out shrink-0 select-none shadow-xl md:shadow-none ${
+          isOpen ? 'translate-x-0 w-[264px]' : '-translate-x-full md:translate-x-0'
+        } ${isCollapsed ? 'md:w-[58px]' : 'md:w-[250px]'}`}
       >
-        {/* Top Action Rail */}
-        <div className="p-2.5 border-b border-stone-200/70 dark:border-stone-800/80 flex flex-col gap-1 pt-safe">
-          <div className="flex items-center justify-between px-1.5 py-1">
+        {/* Brand Area & Primary Navigation */}
+        <div className="px-2.5 pt-2.5 pb-2 border-b border-[var(--border-hairline)] flex flex-col gap-1 pt-safe">
+          <div className={`flex items-center h-9 px-1.5 ${isCollapsed ? 'justify-center' : 'justify-between'}`}>
             {!isCollapsed && (
               <div className="flex items-center gap-2 min-w-0">
-                <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
-                <span className="text-xs font-semibold tracking-tight text-stone-800 dark:text-stone-100 truncate">
+                <BrandMark className="w-5 h-5 shrink-0" />
+                <span className="text-[13px] font-semibold tracking-tight text-[#18181A] dark:text-[#F3F3F0] truncate">
                   Brahmāstra
                 </span>
               </div>
             )}
+
             {onToggleCollapse && (
               <button
                 type="button"
                 onClick={onToggleCollapse}
-                className="hidden md:flex w-7 h-7 items-center justify-center rounded-lg text-stone-400 hover:text-stone-800 dark:hover:text-stone-100 hover:bg-stone-200/60 dark:hover:bg-stone-800/70 transition-colors ml-auto cursor-pointer"
+                className="hidden md:flex w-7 h-7 items-center justify-center rounded-[10px] text-[#8A8A84] dark:text-[#777A80] hover:text-[#18181A] dark:hover:text-[#F3F3F0] hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
                 title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
                 aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               >
-                {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+                {isCollapsed ? (
+                  <PanelLeftOpen className="w-4 h-4" />
+                ) : (
+                  <PanelLeftClose className="w-4 h-4" />
+                )}
               </button>
             )}
+
             <button
               type="button"
               onClick={onClose}
-              className="md:hidden w-9 h-9 flex items-center justify-center rounded-xl text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-stone-200/60 dark:hover:bg-stone-800/60 cursor-pointer ml-auto"
+              className="md:hidden w-8 h-8 flex items-center justify-center rounded-[10px] text-[#5C5C57] dark:text-[#A4A4A0] hover:text-[#18181A] dark:hover:text-[#F3F3F0] hover:bg-black/[0.05] dark:hover:bg-white/[0.06] cursor-pointer ml-auto"
               aria-label="Close sidebar"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
 
+          {/* Quiet Navigation Rows */}
           <button
             type="button"
             onClick={() => {
               onNewChat();
               if (window.innerWidth < 768) onClose();
             }}
-            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-stone-800 dark:text-stone-100 hover:bg-stone-200/60 dark:hover:bg-stone-800/70 transition-colors cursor-pointer group ${
+            className={`w-full flex items-center gap-2.5 px-2.5 h-8 rounded-[10px] text-[13px] font-medium text-[#18181A] dark:text-[#F3F3F0] hover:bg-black/[0.045] dark:hover:bg-white/[0.05] transition-colors cursor-pointer ${
               isCollapsed ? 'justify-center px-0' : ''
             }`}
             title="New chat"
           >
-            <PenSquare className="w-4 h-4 text-amber-500 shrink-0" />
-            {!isCollapsed && <span>New chat</span>}
+            <PenSquare className="w-4 h-4 text-[#5C5C57] dark:text-[#A4A4A0] shrink-0" />
+            {!isCollapsed && <span className="truncate">New chat</span>}
           </button>
 
           {!isCollapsed && (
-            <div className="space-y-1">
+            <>
               <button
                 type="button"
                 onClick={() => {
                   setIsSearchActive(prev => !prev);
-                  setTimeout(() => searchInputRef.current?.focus(), 50);
+                  setTimeout(() => searchInputRef.current?.focus(), 40);
                 }}
-                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
+                className={`w-full flex items-center justify-between px-2.5 h-8 rounded-[10px] text-[13px] transition-colors cursor-pointer ${
                   isSearchActive || searchQuery
-                    ? 'bg-stone-200/70 dark:bg-stone-800/80 text-stone-900 dark:text-stone-100 font-medium'
-                    : 'text-stone-600 dark:text-stone-400 hover:bg-stone-200/50 dark:hover:bg-stone-800/50'
+                    ? 'bg-black/[0.05] dark:bg-white/[0.06] text-[#18181A] dark:text-[#F3F3F0] font-medium'
+                    : 'text-[#5C5C57] dark:text-[#A4A4A0] hover:bg-black/[0.04] dark:hover:bg-white/[0.04] hover:text-[#18181A] dark:hover:text-[#F3F3F0]'
                 }`}
               >
-                <div className="flex items-center gap-2">
-                  <Search className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                  <span>Search chats</span>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Search className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Search chats</span>
                 </div>
                 {searchQuery && (
                   <span
@@ -236,7 +250,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       setSearchQuery('');
                       setIsSearchActive(false);
                     }}
-                    className="text-[11px] text-stone-500 hover:text-stone-800 dark:hover:text-stone-200"
+                    className="text-[11px] text-[#8A8A84] dark:text-[#777A80] hover:text-[#18181A] dark:hover:text-[#F3F3F0]"
                   >
                     Clear
                   </span>
@@ -244,14 +258,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </button>
 
               {isSearchActive && (
-                <div className="px-1 pb-1">
+                <div className="px-0.5 py-0.5">
                   <input
                     ref={searchInputRef}
                     type="text"
-                    placeholder="Filter by title…"
+                    placeholder="Filter conversations…"
                     value={searchQuery}
                     onChange={e => setSearchQuery(e.target.value)}
-                    className="w-full text-base sm:text-xs px-2.5 py-1.5 rounded-lg bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-hidden focus:border-amber-400"
+                    className="w-full text-base sm:text-xs px-2.5 py-1.5 rounded-[10px] bg-white dark:bg-[#1D1F22] border border-[var(--border-hairline)] text-[#18181A] dark:text-[#F3F3F0] placeholder-[#8A8A84] dark:placeholder-[#777A80] focus:outline-hidden focus:border-[#F5B82E]"
                   />
                 </div>
               )}
@@ -259,78 +273,92 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab(prev => (prev === 'library' ? 'all' : 'library'))}
-                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
+                className={`w-full flex items-center justify-between px-2.5 h-8 rounded-[10px] text-[13px] transition-colors cursor-pointer ${
                   activeTab === 'library'
-                    ? 'bg-amber-400/15 text-amber-900 dark:text-amber-300 font-semibold'
-                    : 'text-stone-600 dark:text-stone-400 hover:bg-stone-200/50 dark:hover:bg-stone-800/50'
+                    ? 'bg-white dark:bg-[#24262A] text-[#18181A] dark:text-[#F3F3F0] font-medium border border-[var(--border-hairline)]'
+                    : 'text-[#5C5C57] dark:text-[#A4A4A0] hover:bg-black/[0.04] dark:hover:bg-white/[0.04] hover:text-[#18181A] dark:hover:text-[#F3F3F0] border border-transparent'
                 }`}
-                title="View pinned & saved chats"
+                title="View pinned chats"
               >
-                <div className="flex items-center gap-2">
-                  <Bookmark className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                  <span>Pinned Library</span>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Bookmark className={`w-4 h-4 shrink-0 ${activeTab === 'library' ? 'text-[#F5B82E]' : ''}`} />
+                  <span className="truncate">Pinned library</span>
                 </div>
                 {pinnedCount > 0 && (
-                  <span className="text-[11px] tabular-nums text-stone-500 dark:text-stone-400">
+                  <span className="text-[11px] tabular-nums text-[#8A8A84] dark:text-[#777A80]">
                     {pinnedCount}
                   </span>
                 )}
               </button>
-            </div>
+            </>
           )}
         </div>
 
         {/* Collapsed Rail View */}
         {isCollapsed ? (
-          <div className="flex-1 flex flex-col items-center py-3 gap-2 overflow-y-auto">
+          <div className="flex-1 flex flex-col items-center py-2.5 gap-1.5 overflow-y-auto">
             <button
               type="button"
-              onClick={() => onToggleCollapse?.()}
-              className="p-2 rounded-lg text-stone-400 hover:text-stone-800 dark:hover:text-stone-100 hover:bg-stone-200/60 dark:hover:bg-stone-800/60 cursor-pointer"
+              onClick={() => {
+                onToggleCollapse?.();
+                setIsSearchActive(true);
+                setTimeout(() => searchInputRef.current?.focus(), 60);
+              }}
+              className="w-9 h-9 rounded-[10px] flex items-center justify-center text-[#5C5C57] dark:text-[#A4A4A0] hover:text-[#18181A] dark:hover:text-[#F3F3F0] hover:bg-black/[0.05] dark:hover:bg-white/[0.06] cursor-pointer"
               title="Search chats"
+              aria-label="Search chats"
             >
               <Search className="w-4 h-4" />
             </button>
             <button
               type="button"
-              onClick={() => onToggleCollapse?.()}
-              className="p-2 rounded-lg text-stone-400 hover:text-stone-800 dark:hover:text-stone-100 hover:bg-stone-200/60 dark:hover:bg-stone-800/60 cursor-pointer"
-              title="Pinned Library"
+              onClick={() => {
+                setActiveTab('library');
+                onToggleCollapse?.();
+              }}
+              className="w-9 h-9 rounded-[10px] flex items-center justify-center text-[#5C5C57] dark:text-[#A4A4A0] hover:text-[#18181A] dark:hover:text-[#F3F3F0] hover:bg-black/[0.05] dark:hover:bg-white/[0.06] cursor-pointer"
+              title="Pinned library"
+              aria-label="Pinned library"
             >
               <Bookmark className="w-4 h-4" />
             </button>
-            <div className="w-6 h-px bg-stone-200 dark:bg-stone-800 my-1" />
+
+            {conversations.length > 0 && (
+              <div className="w-5 h-px bg-[var(--border-hairline)] my-1" />
+            )}
+
             {conversations.slice(0, 8).map(conv => (
               <button
                 key={conv.id}
                 type="button"
                 onClick={() => onSelectConversation(conv.id)}
-                className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs transition-colors cursor-pointer ${
+                className={`w-9 h-9 rounded-[10px] flex items-center justify-center transition-colors cursor-pointer ${
                   conv.id === activeConversationId
-                    ? 'bg-amber-400/20 text-amber-800 dark:text-amber-300 font-bold border border-amber-400/50'
-                    : 'text-stone-500 hover:bg-stone-200/60 dark:hover:bg-stone-800/60'
+                    ? 'bg-white dark:bg-[#24262A] text-[#18181A] dark:text-[#F3F3F0] border border-[var(--border-hairline)]'
+                    : 'text-[#8A8A84] dark:text-[#777A80] hover:text-[#18181A] dark:hover:text-[#F3F3F0] hover:bg-black/[0.04] dark:hover:bg-white/[0.05]'
                 }`}
                 title={conv.title}
+                aria-label={conv.title}
               >
-                <MessageSquare className="w-3.5 h-3.5" />
+                <MessageSquare className="w-4 h-4" />
               </button>
             ))}
           </div>
         ) : (
           /* Full Conversation History */
-          <div className="flex-1 overflow-y-auto p-2.5 space-y-4">
+          <div className="flex-1 overflow-y-auto px-2 py-2.5 space-y-4">
             {activeGroups.length === 0 ? (
-              <div className="px-3 py-6 text-center text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
+              <div className="px-3 py-6 text-center text-xs text-[#8A8A84] dark:text-[#777A80] leading-relaxed">
                 {activeTab === 'library'
-                  ? 'No pinned conversations yet. Hover a chat and select Pin to save it here.'
+                  ? 'No pinned conversations yet.'
                   : searchQuery
-                  ? 'No matching conversations found.'
-                  : 'No conversations yet. Start a new chat above.'}
+                  ? 'No matching conversations.'
+                  : 'No conversations yet.'}
               </div>
             ) : (
               activeGroups.map(group => (
                 <div key={group.title} className="space-y-0.5">
-                  <div className="px-2.5 py-1 text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                  <div className="px-2.5 pb-1 text-[11px] font-medium text-[#8A8A84] dark:text-[#777A80]">
                     {group.title}
                   </div>
 
@@ -345,15 +373,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           onSelectConversation(conv.id);
                           if (window.innerWidth < 768) onClose();
                         }}
-                        className={`group relative flex items-center justify-between px-2.5 py-2 rounded-xl text-xs cursor-pointer transition-colors border ${
+                        className={`group relative flex items-center justify-between px-2.5 h-8 rounded-[10px] text-[13px] cursor-pointer transition-colors border ${
                           isActive
-                            ? 'bg-white dark:bg-[#1E1E22] border-amber-400/60 text-stone-900 dark:text-stone-100 font-medium shadow-2xs'
-                            : 'border-transparent text-stone-600 dark:text-stone-400 hover:bg-stone-200/45 dark:hover:bg-stone-800/50 hover:text-stone-900 dark:hover:text-stone-200'
+                            ? 'bg-white dark:bg-[#24262A] border-[var(--border-hairline)] text-[#18181A] dark:text-[#F3F3F0] font-medium'
+                            : 'border-transparent text-[#5C5C57] dark:text-[#A4A4A0] hover:bg-black/[0.04] dark:hover:bg-white/[0.04] hover:text-[#18181A] dark:hover:text-[#F3F3F0]'
                         }`}
                       >
                         <div className="flex items-center gap-2 min-w-0 flex-1 mr-1">
                           {conv.pinned && (
-                            <Pin className="w-3 h-3 text-amber-500 shrink-0 fill-current" />
+                            <Pin className="w-3 h-3 text-[#F5B82E] shrink-0 fill-current" />
                           )}
                           {isEditing ? (
                             <form
@@ -366,11 +394,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 value={editTitle}
                                 onChange={e => setEditTitle(e.target.value)}
                                 autoFocus
-                                className="w-full bg-white dark:bg-stone-900 px-1.5 py-0.5 rounded border border-stone-300 dark:border-stone-700 text-xs text-stone-900 dark:text-stone-100 focus:outline-hidden"
+                                className="w-full bg-white dark:bg-[#1D1F22] px-1.5 py-0.5 rounded border border-[var(--border-strong)] text-xs text-[#18181A] dark:text-[#F3F3F0] focus:outline-hidden"
                               />
                               <button
                                 type="submit"
-                                className="p-0.5 text-stone-700 hover:text-emerald-600 dark:text-stone-300 cursor-pointer"
+                                className="p-0.5 text-[#5C5C57] hover:text-emerald-600 dark:text-[#A4A4A0] cursor-pointer"
                                 aria-label="Save title"
                               >
                                 <Check className="w-3.5 h-3.5" />
@@ -378,7 +406,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               <button
                                 type="button"
                                 onClick={handleCancelEdit}
-                                className="p-0.5 text-stone-700 hover:text-rose-500 dark:text-stone-300 cursor-pointer"
+                                className="p-0.5 text-[#5C5C57] hover:text-rose-500 dark:text-[#A4A4A0] cursor-pointer"
                                 aria-label="Cancel rename"
                               >
                                 <X className="w-3.5 h-3.5" />
@@ -398,10 +426,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                   e.stopPropagation();
                                   onTogglePinConversation(conv.id);
                                 }}
-                                className={`p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg hover:bg-stone-200/70 dark:hover:bg-stone-700/60 transition-colors cursor-pointer ${
-                                  conv.pinned ? 'text-amber-500 fill-current' : 'text-stone-400 hover:text-stone-700 dark:hover:text-stone-200'
+                                className={`p-1 rounded-md hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-colors cursor-pointer ${
+                                  conv.pinned
+                                    ? 'text-[#F5B82E]'
+                                    : 'text-[#8A8A84] dark:text-[#777A80] hover:text-[#18181A] dark:hover:text-[#F3F3F0]'
                                 }`}
-                                title={conv.pinned ? 'Unpin chat' : 'Pin to Library'}
+                                title={conv.pinned ? 'Unpin chat' : 'Pin chat'}
                                 aria-label={conv.pinned ? 'Unpin chat' : 'Pin chat'}
                               >
                                 <Pin className="w-3.5 h-3.5" />
@@ -411,7 +441,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             <button
                               type="button"
                               onClick={e => handleShare(conv, e)}
-                              className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-200/70 dark:hover:bg-stone-700/60 transition-colors cursor-pointer"
+                              className="p-1 rounded-md text-[#8A8A84] dark:text-[#777A80] hover:text-[#18181A] dark:hover:text-[#F3F3F0] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
                               title="Share conversation"
                               aria-label="Share conversation"
                             >
@@ -425,7 +455,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             <button
                               type="button"
                               onClick={e => handleStartEdit(conv, e)}
-                              className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-200/70 dark:hover:bg-stone-700/60 transition-colors cursor-pointer"
+                              className="p-1 rounded-md text-[#8A8A84] dark:text-[#777A80] hover:text-[#18181A] dark:hover:text-[#F3F3F0] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
                               title="Rename chat"
                               aria-label="Rename chat"
                             >
@@ -438,7 +468,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 e.stopPropagation();
                                 onDeleteConversation(conv.id);
                               }}
-                              className="p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-stone-200/70 dark:hover:bg-stone-700/60 transition-colors cursor-pointer"
+                              className="p-1 rounded-md text-[#8A8A84] dark:text-[#777A80] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
                               title="Delete chat"
                               aria-label="Delete chat"
                             >
@@ -455,62 +485,71 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
 
-        {/* Profile Block at Bottom */}
+        {/* Bottom: User Profile & Settings */}
         <div
           ref={profileMenuRef}
-          className="relative p-2.5 border-t border-stone-200/70 dark:border-stone-800/80 pb-safe"
+          className="relative p-2 border-t border-[var(--border-hairline)] pb-safe"
         >
           {isProfileMenuOpen && (
-            <div className="absolute bottom-full left-2.5 right-2.5 mb-2 bm-popover border rounded-2xl shadow-xl p-1.5 z-50 text-xs space-y-1">
-              <div className="px-2.5 py-2 border-b border-stone-100 dark:border-stone-800">
-                <p className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+            <div className="absolute bottom-full left-2 right-2 mb-2 bm-popover border rounded-2xl shadow-xl p-1.5 z-50 text-xs space-y-0.5">
+              <div className="px-2.5 py-2 border-b border-[var(--border-hairline)]">
+                <p className="font-semibold text-[#18181A] dark:text-[#F3F3F0] truncate">
                   {user?.displayName || 'Brahmāstra User'}
                 </p>
                 {user?.email && (
-                  <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+                  <p className="text-[11px] text-[#8A8A84] dark:text-[#777A80] truncate">
                     {user.email}
                   </p>
                 )}
               </div>
-              <div className="flex items-center gap-2 px-2.5 py-1.5 text-stone-600 dark:text-stone-400">
-                <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                <span>NVIDIA NIM Workspace</span>
-              </div>
+
               {onToggleDark && (
                 <button
                   type="button"
                   onClick={() => onToggleDark()}
-                  className="w-full flex items-center justify-between px-2.5 py-1.5 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 rounded-xl cursor-pointer"
+                  className="w-full flex items-center justify-between px-2.5 py-2 text-[#18181A] dark:text-[#F3F3F0] hover:bg-black/[0.04] dark:hover:bg-white/[0.05] rounded-[10px] cursor-pointer"
                 >
                   <div className="flex items-center gap-2">
-                    {isDark ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-stone-500" />}
+                    {isDark ? (
+                      <Sun className="w-4 h-4 text-[#F5B82E]" />
+                    ) : (
+                      <Moon className="w-4 h-4 text-[#5C5C57]" />
+                    )}
                     <span>Appearance</span>
                   </div>
-                  <span className="text-[11px] text-stone-500 dark:text-stone-400">{isDark ? 'Dark' : 'Light'}</span>
+                  <span className="text-[11px] text-[#8A8A84] dark:text-[#777A80]">
+                    {isDark ? 'Dark' : 'Light'}
+                  </span>
                 </button>
               )}
+
               {onToggleShowWork && (
                 <button
                   type="button"
                   onClick={() => onToggleShowWork()}
-                  className="w-full flex items-center justify-between px-2.5 py-1.5 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 rounded-xl cursor-pointer"
+                  className="w-full flex items-center justify-between px-2.5 py-2 text-[#18181A] dark:text-[#F3F3F0] hover:bg-black/[0.04] dark:hover:bg-white/[0.05] rounded-[10px] cursor-pointer"
                 >
                   <div className="flex items-center gap-2">
-                    <Activity className={`w-3.5 h-3.5 ${showWork ? 'text-amber-500' : 'text-stone-400'}`} />
-                    <span>Show Work Timeline</span>
+                    <Activity
+                      className={`w-4 h-4 ${showWork ? 'text-[#F5B82E]' : 'text-[#8A8A84] dark:text-[#777A80]'}`}
+                    />
+                    <span>Show Work</span>
                   </div>
-                  <span className="text-[11px] text-stone-500 dark:text-stone-400">{showWork ? 'On' : 'Off'}</span>
+                  <span className="text-[11px] text-[#8A8A84] dark:text-[#777A80]">
+                    {showWork ? 'On' : 'Off'}
+                  </span>
                 </button>
               )}
+
               <button
                 type="button"
                 onClick={() => {
                   setIsProfileMenuOpen(false);
                   logout();
                 }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-xl transition-colors cursor-pointer text-left"
+                className="w-full flex items-center gap-2 px-2.5 py-2 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 rounded-[10px] transition-colors cursor-pointer text-left"
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut className="w-4 h-4" />
                 <span>Sign out</span>
               </button>
             </div>
@@ -519,26 +558,33 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={() => setIsProfileMenuOpen(prev => !prev)}
-            className={`w-full flex items-center gap-2.5 p-1.5 rounded-xl hover:bg-stone-200/60 dark:hover:bg-stone-800/60 transition-colors cursor-pointer ${
-              isCollapsed ? 'justify-center p-1' : ''
+            className={`w-full flex items-center gap-2.5 p-1.5 rounded-[11px] hover:bg-black/[0.045] dark:hover:bg-white/[0.05] transition-colors cursor-pointer ${
+              isCollapsed ? 'justify-center' : ''
             }`}
+            aria-expanded={isProfileMenuOpen}
+            aria-label="User profile and settings"
           >
-            <div className="w-8 h-8 rounded-full bg-amber-400/20 text-amber-900 dark:text-amber-300 border border-amber-400/40 flex items-center justify-center font-semibold text-xs shrink-0 overflow-hidden">
+            <div className="w-7 h-7 rounded-full bg-[#F5B82E]/20 text-[#8F5E00] dark:text-[#F5B82E] border border-[#F5B82E]/35 flex items-center justify-center font-semibold text-xs shrink-0 overflow-hidden">
               {user?.photoURL ? (
-                <img src={user.photoURL} alt="Avatar" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                <img
+                  src={user.photoURL}
+                  alt="User avatar"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
               ) : (
                 <span>{(user?.displayName || 'U')[0].toUpperCase()}</span>
               )}
             </div>
             {!isCollapsed && (
-              <div className="flex-1 min-w-0 text-left">
-                <div className="text-xs font-medium text-stone-800 dark:text-stone-100 truncate">
-                  {user?.displayName || 'Brahmāstra User'}
+              <>
+                <div className="flex-1 min-w-0 text-left">
+                  <div className="text-xs font-medium text-[#18181A] dark:text-[#F3F3F0] truncate">
+                    {user?.displayName || 'Brahmāstra User'}
+                  </div>
                 </div>
-                <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
-                  Account · Settings
-                </div>
-              </div>
+                <Settings className="w-4 h-4 text-[#8A8A84] dark:text-[#777A80] shrink-0" />
+              </>
             )}
           </button>
         </div>

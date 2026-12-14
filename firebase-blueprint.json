@@ -79,6 +79,75 @@
         }
       },
       "required": ["conversationId", "userId", "role", "content", "createdAt"]
+    },
+    "Tool": {
+      "title": "Tool",
+      "description": "A user-authored interactive tool definition created in Widget Studio 2.0",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Unique identifier matching document ID"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the tool owner"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Display name of the custom tool"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Short summary of what the tool does"
+        },
+        "schemaVersion": {
+          "type": "string",
+          "enum": ["1"],
+          "description": "Tool document schema version"
+        },
+        "components": {
+          "type": "array",
+          "description": "Ordered array of visual builder component definitions (max 60)"
+        },
+        "bindings": {
+          "type": "array",
+          "description": "Data bindings connecting inputs to computed metrics or visuals (max 60)"
+        },
+        "actions": {
+          "type": "array",
+          "description": "Interactive button click actions (max 60)"
+        },
+        "defaultValues": {
+          "type": "object",
+          "description": "Initial default values map keyed by component key (sensitive keys excluded)"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Server timestamp when the tool was created"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Server timestamp when the tool was last updated"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "description",
+        "schemaVersion",
+        "components",
+        "bindings",
+        "actions",
+        "defaultValues",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -89,6 +158,10 @@
     "/users/{userId}/conversations/{conversationId}/messages/{messageId}": {
       "schema": "Message",
       "description": "Messages belonging to a conversation"
+    },
+    "/users/{userId}/tools/{toolId}": {
+      "schema": "Tool",
+      "description": "Saved custom interactive tools owned by a user"
     }
   }
 }

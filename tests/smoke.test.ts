@@ -535,18 +535,23 @@ describe('Mobile Ergonomics & Touch Integrity Tests', () => {
     assert.ok(messageItem.includes('opacity-100 sm:opacity-0'), 'MessageItem actions must be visible on mobile touchscreens where hover does not exist');
   });
 
-  it('validates mobile-first radical decluttering: clean 3-item navbar and + action sheet', async () => {
+  it('validates calm mobile-first navigation and unified composer toolbar without clutter', async () => {
     const fs = await import('node:fs/promises');
     const navbar = await fs.readFile('src/components/Navbar.tsx', 'utf-8');
     const composer = await fs.readFile('src/components/ChatComposer.tsx', 'utf-8');
+    const sidebar = await fs.readFile('src/components/Sidebar.tsx', 'utf-8');
 
-    // Navbar checks
-    assert.ok(navbar.includes('hidden sm:flex') || navbar.includes('hidden sm:block'), 'Navbar must hide secondary desktop clutter on mobile');
-    assert.ok(navbar.includes('PenSquare'), 'Navbar must have fast 1-tap new chat button');
+    // Navbar checks: quiet header without duplicating New Chat when sidebar already provides it
+    assert.ok(navbar.includes('hidden sm:flex') || navbar.includes('hidden sm:block'), 'Navbar must hide secondary desktop controls on mobile');
+    assert.strictEqual(navbar.includes('New Chat'), false, 'Navbar must not duplicate New Chat');
+    assert.ok(sidebar.includes('PenSquare'), 'Sidebar must house New chat entry point');
 
-    // Composer checks
-    assert.ok(composer.includes('isActionsSheetOpen'), 'Composer must support expandable + action sheet on mobile');
-    assert.ok(composer.includes('Actions & Tools'), 'Composer mobile sheet must present clean actions & tools');
+    // Composer checks: single-row clean controls (Attachment, Web Search, Effort popover, Voice, Send) without Widgets button or cluttered action drawer
+    assert.ok(composer.includes('EffortSlider'), 'Composer must integrate segmented EffortSlider popover');
+    assert.ok(composer.includes('Paperclip'), 'Composer must provide attachment button');
+    assert.ok(composer.includes('Globe'), 'Composer must provide web search toggle');
+    assert.strictEqual(composer.includes('Widgets'), false, 'Composer must not show Widgets launcher clutter');
+    assert.strictEqual(composer.includes('Actions & Tools'), false, 'Composer must not render legacy mobile clutter drawer');
   });
 
   it('validates subtle message entrance animation in MessageItem and index.css', async () => {
@@ -559,12 +564,13 @@ describe('Mobile Ergonomics & Touch Integrity Tests', () => {
   });
 });
 
-describe('Modular AI Skills Architecture & 5s Probe Timeout Tests', () => {
-  it('verifies probeSingleModel default timeout is strictly 5000ms (5s)', async () => {
+describe('Modular AI Skills Architecture & 15s Probe Timeout Tests', () => {
+  it('verifies probeSingleModel uses centralized MODEL_PROBE_TIMEOUT_MS (15000ms)', async () => {
     const fs = await import('node:fs/promises');
     const modelTesterCode = await fs.readFile('src/server/modelTester.ts', 'utf-8');
-    assert.ok(modelTesterCode.includes('timeoutMs = 5000'), 'probeSingleModel must default to 5000ms (5s)');
-    assert.ok(modelTesterCode.includes('probeSingleModel(model, apiKey, baseUrl, 5000)'), 'runDiagnostics probe must use 5000ms (5s)');
+    assert.ok(modelTesterCode.includes('MODEL_PROBE_TIMEOUT_MS = 15000'), 'MODEL_PROBE_TIMEOUT_MS must be 15000ms');
+    assert.ok(modelTesterCode.includes('timeoutMs = MODEL_PROBE_TIMEOUT_MS'), 'probeSingleModel must default to MODEL_PROBE_TIMEOUT_MS');
+    assert.ok(modelTesterCode.includes('probeSingleModel(model, apiKey, baseUrl, MODEL_PROBE_TIMEOUT_MS)'), 'runDiagnostics probe must use MODEL_PROBE_TIMEOUT_MS');
   });
 
   it('verifies all 7 modular skills export valid schemas and definitions', async () => {
@@ -1057,6 +1063,588 @@ describe('Interactive Widgets Pro — Architecture, 13 Widget Types, Persistence
   });
 });
 
+describe('Widget Studio 2.0 — Visual Tool Builder Tests', () => {
+  it('validates ToolDocument schema, strips sensitive defaults, rejects unsafe URLs/formulas, and converts legacy widgets', async () => {
+    const { validateAndNormalizeToolDocument, isSafeImageUrl } = await import('../src/lib/builder/validator.ts');
+    const {
+      BUILDER_COMPONENT_CATALOG,
+      STARTER_TOOL_TEMPLATES,
+      createBlankTool,
+      createComponentInstance,
+      convertWidgetTemplateToToolDocument,
+    } = await import('../src/lib/builder/catalog.ts');
 
+    assert.strictEqual(BUILDER_COMPONENT_CATALOG.length, 28);
+    assert.strictEqual(STARTER_TOOL_TEMPLATES.length, 3);
 
+    // Unsafe URLs rejected
+    assert.strictEqual(isSafeImageUrl('https://example.com/img.png'), true);
+    assert.strictEqual(isSafeImageUrl('javascript:alert(1)'), false);
+    assert.strictEqual(isSafeImageUrl('data:text/html,<script>'), false);
 
+    // Create blank tool and add components
+    const blank = createBlankTool('user_abc', 'Budget Planner');
+    const numCmp = createComponentInstance('number_input', blank.components);
+    const statCmp = createComponentInstance('stat_card', [numCmp]);
+    assert.notStrictEqual(numCmp.id, statCmp.id);
+    assert.notStrictEqual(numCmp.key, statCmp.key);
+
+    // Schema validation strips sensitive defaults & unsafe formula/image URL
+    const validation = validateAndNormalizeToolDocument(
+      {
+        id: 'tool_1',
+        name: 'Secure Validator Test',
+        schemaVersion: '1',
+        defaultValues: {
+          amount: 200,
+          password: 'secret-value-never-save',
+          api_token: 'tok_123',
+        },
+        components: [
+          {
+            id: 'c1',
+            key: 'amount',
+            type: 'number_input',
+            label: 'Amount',
+            width: 'half',
+            props: { defaultValue: 200 },
+          },
+          {
+            id: 'c2',
+            key: 'bad_stat',
+            type: 'stat_card',
+            label: 'Bad Stat',
+            width: 'half',
+            props: { formula: 'window.location()' },
+          },
+          {
+            id: 'c3',
+            key: 'bad_img',
+            type: 'image',
+            label: 'Img',
+            width: 'full',
+            props: { src: 'javascript:alert(1)' },
+          },
+        ],
+      },
+      'user_abc'
+    );
+
+    assert.strictEqual(validation.ok, true);
+    if (validation.ok) {
+      assert.strictEqual(validation.tool.ownerId, 'user_abc');
+      assert.strictEqual(validation.tool.defaultValues.amount, 200);
+      assert.strictEqual('password' in validation.tool.defaultValues, false);
+      assert.strictEqual('api_token' in validation.tool.defaultValues, false);
+      assert.strictEqual(validation.tool.components[1].props.formula, undefined);
+      assert.strictEqual(validation.tool.components[2].props.src, '');
+      assert.ok(validation.warnings.length >= 2);
+    }
+
+    // Rejects invalid document & too many components
+    assert.strictEqual(validateAndNormalizeToolDocument({ name: '', components: [] }).ok, false);
+    assert.strictEqual(
+      validateAndNormalizeToolDocument({
+        name: 'Too Big',
+        components: Array.from({ length: 61 }, (_, i) => ({ id: `c_${i}`, key: `k_${i}`, type: 'text', label: 'x' })),
+      }).ok,
+      false
+    );
+
+    // Converts legacy form & checklist widgets cleanly
+    const convertedForm = convertWidgetTemplateToToolDocument(
+      {
+        type: 'form',
+        title: 'Deploy Spec',
+        fields: [
+          { id: 'env', label: 'Env', type: 'select', options: ['Dev', 'Prod'], defaultValue: 'Dev', required: true },
+          { id: 'workers', label: 'Workers', type: 'range', min: 1, max: 10, defaultValue: 2 },
+        ],
+      },
+      'user_abc',
+      'Deploy Spec'
+    );
+    assert.ok(convertedForm.components.some(c => c.type === 'select' && c.key === 'env'));
+    assert.ok(convertedForm.components.some(c => c.type === 'slider' && c.key === 'workers'));
+    assert.ok(convertedForm.actions.some(a => a.actionType === 'submit_tool'));
+  });
+
+  it('evaluates multi-pass formulas, checkbox progress, dynamic chart bindings, conditional visibility, and actions', async () => {
+    const { STARTER_TOOL_TEMPLATES } = await import('../src/lib/builder/catalog.ts');
+    const { validateAndNormalizeToolDocument } = await import('../src/lib/builder/validator.ts');
+    const {
+      buildInitialToolRuntimeState,
+      evaluateToolRuntime,
+      executeToolAction,
+    } = await import('../src/lib/builder/engine.ts');
+
+    // 1. Pricing template chained formula + dynamic chart + conditional visibility
+    const pricingCheck = validateAndNormalizeToolDocument(STARTER_TOOL_TEMPLATES[0], 'u1');
+    assert.strictEqual(pricingCheck.ok, true);
+    if (!pricingCheck.ok) return;
+    const pricingDoc = pricingCheck.tool;
+
+    const state0 = buildInitialToolRuntimeState(pricingDoc);
+    const rt0 = evaluateToolRuntime(pricingDoc, state0);
+    // 250 * 29 = 7250 gross_mrr; 7250 * 0.9 = 6525 net_mrr; 6525 * 12 = 78300 projected_arr
+    assert.strictEqual(rt0.computed.gross_mrr, 7250);
+    assert.strictEqual(rt0.computed.net_mrr, 6525);
+    assert.strictEqual(rt0.computed.projected_arr, 78300);
+    assert.strictEqual(rt0.visibility['cmp_cond_card'], false);
+    assert.strictEqual(rt0.chartSeriesByComponent['cmp_chart_rev'][2].value, 6525);
+
+    // Update inputs and verify reactive formula + conditional card
+    const state1 = { ...state0, active_users: 100, price_per_seat: 50, annual_discount: true };
+    const rt1 = evaluateToolRuntime(pricingDoc, state1);
+    assert.strictEqual(rt1.computed.gross_mrr, 5000);
+    assert.strictEqual(rt1.computed.net_mrr, 4500);
+    assert.strictEqual(rt1.visibility['cmp_cond_card'], true);
+    assert.strictEqual(rt1.chartSeriesByComponent['cmp_chart_rev'][0].value, 5000);
+
+    // Reset action restores defaults
+    const resetRes = executeToolAction(pricingDoc, { actionType: 'reset_all' }, state1);
+    assert.strictEqual(resetRes.nextState.active_users, 250);
+
+    // 2. Release gate template checkbox-driven progress + equals condition
+    const gateCheck = validateAndNormalizeToolDocument(STARTER_TOOL_TEMPLATES[1], 'u1');
+    assert.strictEqual(gateCheck.ok, true);
+    if (!gateCheck.ok) return;
+    const gateDoc = gateCheck.tool;
+
+    const gState0 = buildInitialToolRuntimeState(gateDoc);
+    const gRt0 = evaluateToolRuntime(gateDoc, gState0);
+    assert.strictEqual(gRt0.progressByComponent['cmp_lg_prog'], 50); // 2 of 4 true
+    assert.strictEqual(gRt0.visibility['cmp_lg_prod_warn'], false);
+
+    const gRtProd = evaluateToolRuntime(gateDoc, {
+      ...gState0,
+      target_env: 'Production',
+      chk_backup: true,
+      chk_perf: true,
+    });
+    assert.strictEqual(gRtProd.progressByComponent['cmp_lg_prog'], 100);
+    assert.strictEqual(gRtProd.visibility['cmp_lg_prod_warn'], true);
+
+    // 3. Increment, toggle_bool, set_value, and required field validation on submit
+    const incRes = executeToolAction(pricingDoc, { actionType: 'increment', targetKey: 'active_users', stepDelta: 50 }, state0);
+    assert.strictEqual(incRes.nextState.active_users, 300);
+    const togRes = executeToolAction(pricingDoc, { actionType: 'toggle_bool', targetKey: 'annual_discount' }, state0);
+    assert.strictEqual(togRes.nextState.annual_discount, true);
+    const setRes = executeToolAction(pricingDoc, { actionType: 'set_value', targetKey: 'price_per_seat', value: 49 }, state0);
+    assert.strictEqual(setRes.nextState.price_per_seat, 49);
+
+    const missingSubmit = executeToolAction(gateDoc, { actionType: 'submit_tool' }, { ...gState0, target_env: '' });
+    assert.ok(missingSubmit.validationErrors && missingSubmit.validationErrors.length > 0);
+    const okSubmit = executeToolAction(gateDoc, { actionType: 'submit_tool' }, gState0);
+    assert.ok(okSubmit.chatSummary && okSubmit.chatSummary.includes('Release Readiness Gate'));
+  });
+
+  it('validates AI-generated & targeted-modified tool documents and rejects malformed JSON', async () => {
+    const { STARTER_TOOL_TEMPLATES } = await import('../src/lib/builder/catalog.ts');
+    const { validateAndNormalizeToolDocument } = await import('../src/lib/builder/validator.ts');
+    const { resolveAiToolResponse } = await import('../src/lib/builder/aiPrompt.ts');
+
+    // Malformed output rejected cleanly
+    const bad = resolveAiToolResponse('Not valid JSON at all', { mode: 'generate', ownerId: 'u1' });
+    assert.strictEqual(bad.ok, false);
+
+    // Valid full AI generation inside markdown fence + <think> tag
+    const aiGen = resolveAiToolResponse(
+      `<think>Designing tool...</think>
+\`\`\`json
+{
+  "name": "Freelance Rate Calculator",
+  "description": "Compute monthly target revenue from hourly rate.",
+  "defaultValues": { "hourly_rate": 85, "billable_hours": 120 },
+  "components": [
+    { "id": "cmp_r", "key": "hourly_rate", "type": "number_input", "label": "Hourly Rate", "width": "half", "props": { "defaultValue": 85, "prefix": "$" } },
+    { "id": "cmp_h", "key": "billable_hours", "type": "slider", "label": "Billable Hours", "width": "half", "props": { "defaultValue": 120, "min": 10, "max": 200 } },
+    { "id": "cmp_tot", "key": "monthly_total", "type": "stat_card", "label": "Monthly Gross", "width": "full", "props": { "formula": "hourly_rate * billable_hours", "prefix": "$" } }
+  ],
+  "actions": []
+}
+\`\`\``,
+      { mode: 'generate', ownerId: 'u1' }
+    );
+    assert.strictEqual(aiGen.ok, true);
+    if (aiGen.ok) {
+      assert.strictEqual(aiGen.tool.name, 'Freelance Rate Calculator');
+      assert.strictEqual(aiGen.tool.components.length, 3);
+    }
+
+    // Targeted delta modification preserves existing component IDs & keys
+    const baseCheck = validateAndNormalizeToolDocument(STARTER_TOOL_TEMPLATES[0], 'u1');
+    assert.strictEqual(baseCheck.ok, true);
+    if (!baseCheck.ok) return;
+
+    const patched = resolveAiToolResponse(
+      JSON.stringify({
+        addComponents: [
+          {
+            id: 'cmp_tax_note',
+            key: 'tax_note',
+            type: 'text',
+            label: 'Tax Disclaimer',
+            width: 'full',
+            props: { text: 'Figures exclude regional VAT/GST.' },
+          },
+        ],
+      }),
+      { mode: 'modify', ownerId: 'u1', baseTool: baseCheck.tool }
+    );
+    assert.strictEqual(patched.ok, true);
+    if (patched.ok) {
+      assert.strictEqual(patched.tool.id, baseCheck.tool.id);
+      assert.strictEqual(patched.tool.components.length, baseCheck.tool.components.length + 1);
+      assert.ok(patched.tool.components.some(c => c.id === 'cmp_stat_mrr'));
+      assert.ok(patched.tool.components.some(c => c.id === 'cmp_tax_note'));
+    }
+  });
+
+  it('persists tool drafts & owner-scoped tool lists without storing sensitive field submissions', async () => {
+    const store = new Map<string, string>();
+    const originalStorage = (globalThis as { localStorage?: Storage }).localStorage;
+    (globalThis as { localStorage?: unknown }).localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+      clear: () => { store.clear(); },
+      key: (i: number) => Array.from(store.keys())[i] ?? null,
+      get length() { return store.size; },
+    };
+
+    try {
+      const { STARTER_TOOL_TEMPLATES } = await import('../src/lib/builder/catalog.ts');
+      const { validateAndNormalizeToolDocument } = await import('../src/lib/builder/validator.ts');
+      const {
+        saveToolDraft,
+        loadToolDraft,
+        clearToolDraft,
+        saveLocalTools,
+        getLocalTools,
+        sanitizeToolForPersistence,
+      } = await import('../src/lib/builder/persistence.ts');
+
+      const baseCheck = validateAndNormalizeToolDocument(STARTER_TOOL_TEMPLATES[0], 'owner_1');
+      assert.strictEqual(baseCheck.ok, true);
+      if (!baseCheck.ok) return;
+
+      const dirty = {
+        ...baseCheck.tool,
+        defaultValues: { ...baseCheck.tool.defaultValues, secret_key: 'sk-live-do-not-persist' },
+      };
+      const cleaned = sanitizeToolForPersistence(dirty, 'owner_1');
+      assert.strictEqual('secret_key' in cleaned.defaultValues, false);
+
+      assert.strictEqual(saveToolDraft('owner_1', dirty), true);
+      const loadedDraft = loadToolDraft('owner_1');
+      assert.ok(loadedDraft);
+      assert.strictEqual('secret_key' in (loadedDraft?.defaultValues || {}), false);
+      assert.strictEqual(loadToolDraft('owner_2'), null);
+
+      saveLocalTools('owner_1', [cleaned]);
+      assert.strictEqual(getLocalTools('owner_1').length, 1);
+      assert.strictEqual(getLocalTools('owner_2').length, 0);
+
+      clearToolDraft('owner_1');
+      assert.strictEqual(loadToolDraft('owner_1'), null);
+    } finally {
+      (globalThis as { localStorage?: Storage }).localStorage = originalStorage;
+    }
+  });
+});
+
+describe('Model Diagnostics & Model Selector 2.0', () => {
+  const originalFetch = globalThis.fetch;
+  const restoreFetch = () => {
+    globalThis.fetch = originalFetch;
+  };
+
+  it('uses centralized MODEL_PROBE_TIMEOUT_MS = 15000 while keeping 3500ms /v1/models lookup', async () => {
+    const {
+      MODEL_PROBE_TIMEOUT_MS,
+      TARGET_MODELS,
+      performLightweightStartupCheck,
+      syncCatalogAvailabilityFromEndpoint,
+    } = await import('../src/server/modelTester.ts');
+
+    assert.strictEqual(MODEL_PROBE_TIMEOUT_MS, 15000);
+
+    // Confirm /v1/models catalog lookup stays separate and leaves completion status unverified
+    let requestedModelsEndpoint = '';
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      requestedModelsEndpoint = String(input);
+      return new Response(
+        JSON.stringify({ data: [{ id: TARGET_MODELS[0].id }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as any;
+
+    try {
+      const ok = await syncCatalogAvailabilityFromEndpoint('https://integrate.api.nvidia.com/v1');
+      assert.strictEqual(ok, true);
+      assert.ok(requestedModelsEndpoint.endsWith('/models'));
+    } finally {
+      restoreFetch();
+    }
+
+    // Startup check reaches probe cleanly with 15s default
+    globalThis.fetch = (async () => {
+      return new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\n', {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    }) as any;
+
+    try {
+      const res = await performLightweightStartupCheck('test-key', 'https://integrate.api.nvidia.com/v1');
+      assert.ok(res);
+      assert.strictEqual(res?.status, 'online');
+      assert.ok((res?.latencyMs ?? 0) >= 1);
+    } finally {
+      restoreFetch();
+    }
+  });
+
+  it('waits for first non-empty SSE data event and classifies slow/hanging streams as timeout (not offline)', async () => {
+    const { probeSingleModel, TARGET_MODELS } = await import('../src/server/modelTester.ts');
+    const model = TARGET_MODELS[0];
+
+    // 1. Valid SSE data payload resolves 'online'
+    globalThis.fetch = (async () => {
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(': heartbeat\n\n'));
+          setTimeout(() => {
+            controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"1"}}]}\n\n'));
+            controller.close();
+          }, 15);
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    }) as any;
+
+    try {
+      const onlineRes = await probeSingleModel(model, 'test-key', 'https://integrate.api.nvidia.com/v1', 500);
+      assert.strictEqual(onlineRes.status, 'online');
+      assert.ok((onlineRes.latencyMs ?? 0) >= 10);
+    } finally {
+      restoreFetch();
+    }
+
+    // 2. HTTP 200 SSE stream that hangs before emitting any data: event times out cleanly as 'timeout'
+    globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(': keepalive\n\n'));
+          init?.signal?.addEventListener('abort', () => {
+            try {
+              controller.error(new DOMException('The operation was aborted', 'AbortError'));
+            } catch {
+              // ignore
+            }
+          });
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    }) as any;
+
+    try {
+      const timeoutRes = await probeSingleModel(model, 'test-key', 'https://integrate.api.nvidia.com/v1', 60);
+      assert.strictEqual(timeoutRes.status, 'timeout');
+      assert.notStrictEqual(timeoutRes.status, 'offline');
+      assert.ok(timeoutRes.error?.toLowerCase().includes('timeout'));
+    } finally {
+      restoreFetch();
+    }
+  });
+
+  it('supports isolated single-model retry via retrySingleModel without resetting sibling statuses', async () => {
+    const { probeSingleModel, retrySingleModel, getModelsHealth, TARGET_MODELS } = await import(
+      '../src/server/modelTester.ts'
+    );
+
+    // Seed sibling model as online
+    globalThis.fetch = (async () => {
+      return new Response('data: [DONE]\n\n', { status: 200 });
+    }) as any;
+    try {
+      await probeSingleModel(TARGET_MODELS[0], 'test-key', 'https://integrate.api.nvidia.com/v1');
+    } finally {
+      restoreFetch();
+    }
+
+    // Unknown model ID returns null
+    const unknownRes = await retrySingleModel('unknown/non-existent', 'test-key', 'https://integrate.api.nvidia.com/v1');
+    assert.strictEqual(unknownRes, null);
+
+    // Retry second model individually
+    globalThis.fetch = (async () => {
+      return new Response('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n', { status: 200 });
+    }) as any;
+    try {
+      const retried = await retrySingleModel(TARGET_MODELS[1].id, 'test-key', 'https://integrate.api.nvidia.com/v1');
+      assert.ok(retried);
+      assert.strictEqual(retried?.id, TARGET_MODELS[1].id);
+      assert.strictEqual(retried?.status, 'online');
+
+      const snapshot = getModelsHealth();
+      const first = snapshot.find(m => m.id === TARGET_MODELS[0].id);
+      assert.strictEqual(first?.status, 'online');
+    } finally {
+      restoreFetch();
+    }
+  });
+
+  it('maps semantic tier colors, availability status colors, lastChecked formatting, and popover specs accurately', async () => {
+    const {
+      getModelTierStyle,
+      getModelStatusPresentation,
+      formatLastChecked,
+      buildModelPopoverData,
+      sortCatalogModels,
+    } = await import('../src/lib/models/presentation.ts');
+    const { MODEL_CATALOG } = await import('../src/lib/models/catalog.ts');
+
+    // Tier semantics
+    assert.strictEqual(getModelTierStyle('fast').tone, 'blue');
+    assert.strictEqual(getModelTierStyle('balanced').tone, 'violet');
+    assert.strictEqual(getModelTierStyle('advanced').tone, 'amber');
+
+    // Separate availability status semantics
+    assert.strictEqual(getModelStatusPresentation({ id: 'a', name: 'A', status: 'online', latencyMs: 142 }).tone, 'green');
+    assert.strictEqual(getModelStatusPresentation({ id: 'a', name: 'A', status: 'online', latencyMs: 142 }).compactText, '142ms');
+    const checking = getModelStatusPresentation({ id: 'a', name: 'A', status: 'checking' });
+    assert.strictEqual(checking.tone, 'amber');
+    assert.strictEqual(checking.pulse, true);
+
+    const rateLimited = getModelStatusPresentation({ id: 'a', name: 'A', status: 'rate_limited', error: 'Rate limited (retry in 5s)' });
+    assert.strictEqual(rateLimited.tone, 'orange');
+    assert.strictEqual(rateLimited.isRetryable, true);
+
+    const timedOut = getModelStatusPresentation({ id: 'a', name: 'A', status: 'timeout' });
+    assert.strictEqual(timedOut.tone, 'amber');
+    assert.strictEqual(timedOut.isRetryable, true);
+
+    assert.strictEqual(getModelStatusPresentation({ id: 'a', name: 'A', status: 'offline' }).tone, 'red');
+    assert.strictEqual(getModelStatusPresentation({ id: 'a', name: 'A', status: 'retired' }).tone, 'red');
+    assert.strictEqual(getModelStatusPresentation({ id: 'a', name: 'A', status: 'unauthorized' }).tone, 'red');
+    assert.strictEqual(getModelStatusPresentation(undefined).tone, 'grey');
+
+    // Timestamp formatting
+    const now = 1_700_000_000_000;
+    assert.strictEqual(formatLastChecked(0, now), 'Not checked yet');
+    assert.strictEqual(formatLastChecked(now - 2_000, now), 'Just now');
+    assert.strictEqual(formatLastChecked(now - 25_000, now), '25s ago');
+    assert.strictEqual(formatLastChecked(now - 5 * 60_000, now), '5m ago');
+
+    // Exact catalog metadata in popover (no invented specs)
+    const sample = MODEL_CATALOG[1]; // Nemotron 3.5 Super VL 120B
+    const popover = buildModelPopoverData(
+      sample,
+      {
+        id: sample.modelId,
+        name: sample.displayName,
+        status: 'timeout',
+        error: 'Probe timeout — no first token within 15s',
+        lastChecked: now - 30_000,
+      },
+      now
+    );
+    assert.strictEqual(popover.modelId, sample.modelId);
+    assert.strictEqual(popover.publisher, sample.publisher);
+    assert.strictEqual(popover.reasoningSupport, sample.reasoningSupport);
+    assert.strictEqual(popover.toolCallingSupport, sample.toolCallingSupport);
+    assert.strictEqual(popover.streamingSupport, sample.streamingSupport);
+    assert.strictEqual(popover.lastCheckedDisplay, '30s ago');
+    assert.strictEqual(popover.status.status, 'timeout');
+
+    // Online-first stable sorting
+    const sorted = sortCatalogModels([
+      { catalog: MODEL_CATALOG[0], health: { id: MODEL_CATALOG[0].modelId, name: '', status: 'timeout' } },
+      { catalog: MODEL_CATALOG[1], health: { id: MODEL_CATALOG[1].modelId, name: '', status: 'online', latencyMs: 420 } },
+      { catalog: MODEL_CATALOG[2], health: { id: MODEL_CATALOG[2].modelId, name: '', status: 'online', latencyMs: 180 } },
+    ]);
+    assert.strictEqual(sorted[0].catalog.modelId, MODEL_CATALOG[2].modelId);
+    assert.strictEqual(sorted[1].catalog.modelId, MODEL_CATALOG[1].modelId);
+    assert.strictEqual(sorted[2].catalog.modelId, MODEL_CATALOG[0].modelId);
+  });
+});
+
+describe('Complete Chat Experience Redesign & Effort Slider', () => {
+  it('maps effort levels cleanly across 4 segmented indices for EffortSlider', async () => {
+    const { getEffortIndex, indexToEffortLevel } = await import('../src/components/EffortSlider.tsx');
+
+    assert.strictEqual(getEffortIndex('low'), 0);
+    assert.strictEqual(getEffortIndex('mid'), 1);
+    assert.strictEqual(getEffortIndex('high'), 2);
+    assert.strictEqual(getEffortIndex('max'), 3);
+
+    assert.strictEqual(indexToEffortLevel(-2), 'low');
+    assert.strictEqual(indexToEffortLevel(0), 'low');
+    assert.strictEqual(indexToEffortLevel(1), 'mid');
+    assert.strictEqual(indexToEffortLevel(2), 'high');
+    assert.strictEqual(indexToEffortLevel(3), 'max');
+    assert.strictEqual(indexToEffortLevel(99), 'max');
+  });
+
+  it('defines light and dark color tokens, zero clutter entry points, and conversational tool directives', async () => {
+    const fs = await import('node:fs/promises');
+    const css = await fs.readFile('src/index.css', 'utf-8');
+    const sidebar = await fs.readFile('src/components/Sidebar.tsx', 'utf-8');
+    const navbar = await fs.readFile('src/components/Navbar.tsx', 'utf-8');
+    const workspace = await fs.readFile('src/components/ChatWorkspace.tsx', 'utf-8');
+    const composer = await fs.readFile('src/components/ChatComposer.tsx', 'utf-8');
+    const messageItem = await fs.readFile('src/components/MessageItem.tsx', 'utf-8');
+    const effortSlider = await fs.readFile('src/components/EffortSlider.tsx', 'utf-8');
+    const modelSelector = await fs.readFile('src/components/ModelSelector.tsx', 'utf-8');
+    const { compileSkillsSystemPrompt } = await import('../src/skills/index.ts');
+
+    // Design tokens (Dark + Light + Warm Gold)
+    for (const token of ['#141416', '#191A1D', '#1D1F22', '#24262A', '#F3F3F0', '#FAF9F6', '#F2F1EC', '#F5B82E']) {
+      assert.ok(css.includes(token), `index.css must include palette token ${token}`);
+    }
+
+    // EffortSlider accessibility & segmented stops
+    assert.ok(effortSlider.includes('role="slider"'));
+    assert.ok(effortSlider.includes('aria-valuemin={0}'));
+    assert.ok(effortSlider.includes('aria-valuemax={maxIndex}'));
+    assert.ok(effortSlider.includes('#F5B82E'));
+
+    // ModelSelector integrates EffortSlider while preserving diagnostics & popover
+    assert.ok(modelSelector.includes('<EffortSlider'));
+    assert.ok(modelSelector.includes('ModelInfoPopover'));
+    assert.ok(modelSelector.includes('Test All'));
+
+    // Sidebar ~250px, history buckets, zero Tool Builder entry
+    assert.ok(sidebar.includes('md:w-[250px]'));
+    assert.ok(sidebar.includes('Pinned library'));
+    assert.ok(sidebar.includes('Previous 7 days'));
+    assert.strictEqual(sidebar.includes('Tool Builder'), false);
+
+    // Navbar hides New Chat and shows Share conditionally on hasActiveConversation
+    assert.ok(navbar.includes('hasActiveConversation'));
+    assert.strictEqual(navbar.includes('onNewChat'), false);
+
+    // Empty chat screen simplicity + 800px conversation measure
+    assert.ok(workspace.includes('What can I help with?'));
+    assert.ok(workspace.includes('<BrandMark'));
+    assert.strictEqual(workspace.includes('STARTER_PROMPTS'), false);
+    assert.strictEqual(workspace.includes('Widget Studio'), false);
+    assert.strictEqual(workspace.includes('WidgetCreatorModal'), false);
+    assert.ok(composer.includes('max-w-[800px]'));
+    assert.ok(composer.includes('rounded-[22px]'));
+    assert.ok(messageItem.includes('max-w-[800px]'));
+
+    // System prompt guides conversational tool creation and prose-first ordinary replies
+    const systemPrompt = compileSkillsSystemPrompt('mid');
+    assert.ok(systemPrompt.includes('CONVERSATIONAL TOOL BUILDING'));
+    assert.ok(systemPrompt.includes('PROSE FIRST FOR ORDINARY QUESTIONS'));
+  });
+});

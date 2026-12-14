@@ -45,6 +45,46 @@ service cloud.firestore {
              data.createdAt is string && data.createdAt.size() <= 64;
     }
 
+    function isValidTool(data, userId, toolId) {
+      return data.keys().hasAll([
+               'id',
+               'ownerId',
+               'name',
+               'description',
+               'schemaVersion',
+               'components',
+               'bindings',
+               'actions',
+               'defaultValues',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'id',
+               'ownerId',
+               'name',
+               'description',
+               'schemaVersion',
+               'components',
+               'bindings',
+               'actions',
+               'defaultValues',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.id == toolId &&
+             data.ownerId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.description is string && data.description.size() <= 500 &&
+             data.schemaVersion == '1' &&
+             data.components is list && data.components.size() <= 60 &&
+             data.bindings is list && data.bindings.size() <= 60 &&
+             data.actions is list && data.actions.size() <= 60 &&
+             data.defaultValues is map && data.defaultValues.size() <= 60 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow read, write: if isOwner(userId);
 
@@ -69,6 +109,32 @@ service cloud.firestore {
                            incoming().userId == existing().userId &&
                            isValidMessage(incoming());
         }
+      }
+
+      match /tools/{toolId} {
+        allow get, delete: if isOwner(userId) && isValidId(toolId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) &&
+                         isValidId(toolId) &&
+                         isValidTool(incoming(), userId, toolId) &&
+                         incoming().createdAt == request.time &&
+                         incoming().updatedAt == request.time;
+        allow update: if isOwner(userId) &&
+                         isValidId(toolId) &&
+                         isValidTool(incoming(), userId, toolId) &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt == request.time &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                           'name',
+                           'description',
+                           'schemaVersion',
+                           'components',
+                           'bindings',
+                           'actions',
+                           'defaultValues',
+                           'updatedAt'
+                         ]);
       }
     }
   }

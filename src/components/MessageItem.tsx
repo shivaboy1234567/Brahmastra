@@ -138,23 +138,23 @@ export const MessageItem: React.FC<MessageItemProps> = ({
 
   return (
     <div
-      className={`group w-full py-3 sm:py-4 px-3 sm:px-6 transition-colors animate-message-appear ${
+      className={`group w-full py-3.5 sm:py-4 px-3 sm:px-6 transition-colors animate-message-appear ${
         isUser ? 'flex justify-end' : 'flex justify-start'
       }`}
     >
-      <div className={`w-full max-w-3xl mx-auto flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
+      <div className={`w-full max-w-[800px] mx-auto flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
         {isUser ? (
-          <div className="bg-stone-100 dark:bg-stone-800/90 border border-stone-200/70 dark:border-stone-700/70 text-stone-900 dark:text-stone-100 rounded-2xl sm:rounded-3xl px-4 py-2.5 max-w-[90%] sm:max-w-[78%] text-[15px] leading-relaxed shadow-2xs space-y-2">
+          <div className="bm-surface-subtle border text-[#18181A] dark:text-[#F3F3F0] rounded-[18px] px-4 py-2.5 max-w-[88%] sm:max-w-[74%] text-[15px] leading-relaxed space-y-2">
             {message.attachments && message.attachments.length > 0 && (
-              <div className="flex flex-wrap gap-2 text-xs text-stone-600 dark:text-stone-300">
+              <div className="flex flex-wrap gap-2 text-xs text-[#5C5C57] dark:text-[#A4A4A0]">
                 {message.attachments.map((att, idx) => (
                   <span
                     key={att.id || idx}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/85 dark:bg-stone-900/80 border border-stone-200/80 dark:border-stone-700"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] bm-card border"
                   >
-                    <FileText className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                    <FileText className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />
                     <span className="font-medium truncate max-w-[170px]">{att.name}</span>
-                    <span className="text-[11px] text-stone-400 tabular-nums">
+                    <span className="text-[11px] text-[#8A8A84] dark:text-[#777A80] tabular-nums">
                       {att.lineCount}L · {att.sizeLabel}
                     </span>
                   </span>
@@ -178,11 +178,11 @@ export const MessageItem: React.FC<MessageItemProps> = ({
 
             {/* Grounding Sources (if search was used) */}
             {message.sources && message.sources.length > 0 && (
-              <div className="mb-3 p-3.5 rounded-2xl bm-surface-subtle text-xs">
-                <div className="flex items-center gap-2 font-medium text-stone-800 dark:text-stone-200 mb-2.5">
-                  <Globe className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <div className="mb-3 p-3.5 rounded-2xl bm-surface-subtle border text-xs">
+                <div className="flex items-center gap-2 font-medium text-[#18181A] dark:text-[#F3F3F0] mb-2.5">
+                  <Globe className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />
                   <span>Grounding Sources</span>
-                  <span className="text-stone-400 tabular-nums">· {message.sources.length}</span>
+                  <span className="text-[#8A8A84] dark:text-[#777A80] tabular-nums">· {message.sources.length}</span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {message.sources.map((src, i) => (
@@ -191,20 +191,20 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                       href={src.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex items-start gap-2 p-2.5 rounded-xl bg-white/80 dark:bg-stone-900/70 border border-stone-200/70 dark:border-stone-800 hover:border-amber-400/70 transition-colors group/item focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                      className="flex items-start gap-2 p-2.5 rounded-xl bm-card border hover:border-[#F5B82E]/70 transition-colors group/item"
                     >
-                      <span className="text-[11px] font-mono font-semibold text-amber-600 dark:text-amber-400 shrink-0 tabular-nums">
+                      <span className="text-[11px] font-mono font-semibold text-[#8F5E00] dark:text-[#F5B82E] shrink-0 tabular-nums">
                         [{i + 1}]
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="text-xs font-medium text-stone-800 dark:text-stone-200 truncate group-hover/item:text-amber-600 dark:group-hover/item:text-amber-300">
+                        <p className="text-xs font-medium text-[#18181A] dark:text-[#F3F3F0] truncate group-hover/item:text-[#8F5E00] dark:group-hover/item:text-[#F5B82E]">
                           {src.title}
                         </p>
-                        <p className="text-[11px] text-stone-400 truncate">
+                        <p className="text-[11px] text-[#8A8A84] dark:text-[#777A80] truncate">
                           {src.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]}
                         </p>
                       </div>
-                      <ExternalLink className="w-3 h-3 text-stone-400 group-hover/item:text-stone-600 dark:group-hover/item:text-stone-300 shrink-0 mt-0.5" />
+                      <ExternalLink className="w-3 h-3 text-[#8A8A84] group-hover/item:text-[#18181A] dark:group-hover/item:text-[#F3F3F0] shrink-0 mt-0.5" />
                     </a>
                   ))}
                 </div>
@@ -213,27 +213,27 @@ export const MessageItem: React.FC<MessageItemProps> = ({
 
             {/* Progressive Collapsible Thinking Block */}
             {thinkingContent && (
-              <div className="mb-2 rounded-2xl bm-surface-subtle overflow-hidden text-xs">
+              <div className="mb-2 rounded-2xl bm-surface-subtle border overflow-hidden text-xs">
                 <button
                   type="button"
                   onClick={() => setShowThinking(prev => !prev)}
-                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200 transition-colors cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-[#5C5C57] dark:text-[#A4A4A0] hover:text-[#18181A] dark:hover:text-[#F3F3F0] transition-colors cursor-pointer group"
                 >
                   <div className="flex items-center gap-2">
                     {isThinkingActive ? (
-                      <Loader2 className="w-3.5 h-3.5 text-amber-500 animate-spin shrink-0" />
+                      <Loader2 className="w-3.5 h-3.5 text-[#F5B82E] animate-spin shrink-0" />
                     ) : (
-                      <Brain className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      <Brain className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />
                     )}
-                    <span className="font-medium text-stone-700 dark:text-stone-300">
+                    <span className="font-medium text-[#18181A] dark:text-[#F3F3F0]">
                       {isThinkingActive ? 'Reasoning…' : 'Thought for'}
                     </span>
-                    <span className="text-stone-400 dark:text-stone-500">·</span>
-                    <span className="text-stone-500 dark:text-stone-400 tabular-nums text-[11px]">
+                    <span className="text-[#8A8A84] dark:text-[#777A80]">·</span>
+                    <span className="text-[#5C5C57] dark:text-[#A4A4A0] tabular-nums text-[11px]">
                       {isThinkingActive ? `${liveThinkingSec}s` : getThinkingDurationFormatted()}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 text-stone-400 group-hover:text-stone-700 dark:group-hover:text-stone-200">
+                  <div className="flex items-center gap-1.5 text-[#8A8A84] group-hover:text-[#18181A] dark:group-hover:text-[#F3F3F0]">
                     <span className="text-[11px] hidden sm:inline">
                       {showThinking ? 'Hide reasoning' : 'Show reasoning'}
                     </span>
@@ -241,10 +241,10 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                   </div>
                 </button>
                 {showThinking && (
-                  <div className="px-3.5 pb-3 pt-2 text-stone-600 dark:text-stone-400 text-xs leading-relaxed border-t border-stone-200/60 dark:border-stone-800/60 whitespace-pre-wrap">
+                  <div className="px-3.5 pb-3 pt-2 text-[#5C5C57] dark:text-[#A4A4A0] text-xs leading-relaxed border-t border-[var(--border-hairline)] whitespace-pre-wrap">
                     {thinkingContent}
                     {isThinkingActive && (
-                      <span className="inline-block w-1.5 h-3 ml-1 bg-amber-400 animate-pulse align-middle" />
+                      <span className="inline-block w-1.5 h-3 ml-1 bg-[#F5B82E] animate-pulse align-middle" />
                     )}
                   </div>
                 )}
@@ -252,7 +252,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
             )}
 
             {/* Markdown rendered body with interactive components */}
-            <div className="prose prose-stone dark:prose-invert max-w-none text-[15px] leading-relaxed prose-headings:font-semibold prose-headings:tracking-tight prose-p:leading-relaxed prose-pre:bg-transparent prose-pre:p-0">
+            <div className="prose prose-stone dark:prose-invert max-w-none text-[15.5px] leading-[1.7] text-[#18181A] dark:text-[#F3F3F0] prose-headings:font-semibold prose-headings:tracking-tight prose-headings:text-[#18181A] dark:prose-headings:text-[#F3F3F0] prose-p:leading-[1.7] prose-pre:bg-transparent prose-pre:p-0">
               <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
                 components={{
@@ -265,7 +265,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
 
                   table({ children }) {
                     return (
-                      <div className="not-prose my-3.5 overflow-x-auto rounded-xl border border-stone-200/90 dark:border-stone-800 bg-white/80 dark:bg-stone-900/60 shadow-2xs">
+                      <div className="not-prose my-4 overflow-x-auto rounded-2xl border border-[var(--border-hairline)] bm-card">
                         <table className="w-full text-left text-xs border-collapse">
                           {children}
                         </table>
@@ -274,35 +274,35 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                   },
                   thead({ children }) {
                     return (
-                      <thead className="bg-stone-100/90 dark:bg-stone-800/90 border-b border-stone-200 dark:border-stone-700 text-stone-900 dark:text-stone-100 font-semibold">
+                      <thead className="bg-[#F6F5F0] dark:bg-[#24262A] border-b border-[var(--border-hairline)] text-[#18181A] dark:text-[#F3F3F0] font-semibold">
                         {children}
                       </thead>
                     );
                   },
                   tbody({ children }) {
                     return (
-                      <tbody className="divide-y divide-stone-100 dark:divide-stone-800/60">
+                      <tbody className="divide-y divide-[var(--border-hairline)]">
                         {children}
                       </tbody>
                     );
                   },
                   tr({ children }) {
                     return (
-                      <tr className="hover:bg-amber-400/5 transition-colors">
+                      <tr className="hover:bg-black/[0.02] dark:hover:bg-white/[0.025] transition-colors">
                         {children}
                       </tr>
                     );
                   },
                   th({ children }) {
                     return (
-                      <th className="px-3.5 py-2.5 font-semibold text-stone-800 dark:text-stone-200">
+                      <th className="px-3.5 py-2.5 font-semibold text-[#18181A] dark:text-[#F3F3F0]">
                         {children}
                       </th>
                     );
                   },
                   td({ children }) {
                     return (
-                      <td className="px-3.5 py-2.5 text-stone-700 dark:text-stone-300">
+                      <td className="px-3.5 py-2.5 text-[#5C5C57] dark:text-[#A4A4A0]">
                         {children}
                       </td>
                     );
@@ -317,7 +317,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                     if (isInline) {
                       return (
                         <code
-                          className="font-mono text-xs px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-stone-800 text-stone-900 dark:text-stone-100 border border-stone-200/60 dark:border-stone-700 font-medium"
+                          className="font-mono text-[13px] px-1.5 py-0.5 rounded-md bm-elevated text-[#18181A] dark:text-[#F3F3F0] border border-[var(--border-hairline)] font-medium"
                           {...props}
                         >
                           {children}
@@ -410,15 +410,15 @@ export const MessageItem: React.FC<MessageItemProps> = ({
 
               {/* Thinking placeholder before first token */}
               {isStreaming && !message.content && (
-                <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400 py-1.5">
-                  <Loader2 className="w-3.5 h-3.5 text-amber-500 animate-spin shrink-0" />
+                <div className="flex items-center gap-2 text-xs text-[#8A8A84] dark:text-[#777A80] py-1.5">
+                  <Loader2 className="w-3.5 h-3.5 text-[#F5B82E] animate-spin shrink-0" />
                   <span>Generating response…</span>
                 </div>
               )}
 
               {/* Streaming Cursor */}
               {isStreaming && message.content && (
-                <span className="inline-block w-1.5 h-4 ml-1 bg-amber-400 animate-pulse align-middle rounded-xs" />
+                <span className="inline-block w-1.5 h-4 ml-1 bg-[#F5B82E] animate-pulse align-middle rounded-xs" />
               )}
             </div>
 
@@ -534,12 +534,12 @@ const CodeBlock: React.FC<{ lang: string; codeText: string }> = ({ lang, codeTex
   };
 
   return (
-    <div className="not-prose my-3.5 rounded-2xl overflow-hidden border border-stone-200 dark:border-stone-800 bg-stone-900 text-stone-100 shadow-xs">
-      <div className="flex items-center justify-between px-3.5 py-2 bg-stone-800/80 border-b border-stone-700/80 text-xs font-mono text-stone-400">
+    <div className="not-prose my-4 rounded-2xl overflow-hidden border border-[var(--border-hairline)] bg-[#191A1D] text-[#F3F3F0]">
+      <div className="flex items-center justify-between px-3.5 py-2 bg-[#1D1F22] border-b border-white/[0.08] text-xs font-mono text-[#A4A4A0]">
         <div className="flex items-center gap-2 min-w-0">
           <span>{lang || 'code'}</span>
           {detectedFilename && (
-            <span className="px-1.5 py-0.5 rounded bg-stone-700/70 text-stone-200 text-[11px] truncate max-w-[220px]">
+            <span className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[#F3F3F0] text-[11px] truncate max-w-[220px]">
               {detectedFilename}
             </span>
           )}
@@ -547,7 +547,7 @@ const CodeBlock: React.FC<{ lang: string; codeText: string }> = ({ lang, codeTex
         <button
           type="button"
           onClick={handleCopy}
-          className="flex items-center gap-1 hover:text-white transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded px-1"
+          className="flex items-center gap-1 hover:text-white transition-colors cursor-pointer shrink-0 rounded px-1"
         >
           {isCopied ? (
             <>
@@ -579,13 +579,13 @@ const InteractiveCheckbox: React.FC<{ defaultChecked?: boolean }> = ({ defaultCh
       role="checkbox"
       aria-checked={isChecked}
       onClick={() => setIsChecked(prev => !prev)}
-      className="inline-flex items-center mr-2 cursor-pointer select-none align-middle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-md"
+      className="inline-flex items-center mr-2 cursor-pointer select-none align-middle rounded-md"
     >
       <span
         className={`w-4 h-4 rounded-md border flex items-center justify-center transition-all ${
           isChecked
-            ? 'bg-amber-400 border-amber-400 text-stone-950 font-bold'
-            : 'border-stone-400 dark:border-stone-600 hover:border-stone-700'
+            ? 'bg-[#F5B82E] border-[#F5B82E] text-[#18181A] font-bold'
+            : 'border-[#8A8A84] dark:border-[#777A80] hover:border-[#18181A] dark:hover:border-[#F3F3F0]'
         }`}
       >
         {isChecked && <Check className="w-3 h-3 stroke-[3]" />}

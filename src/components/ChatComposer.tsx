@@ -4,14 +4,13 @@ import {
   ArrowUp,
   Square,
   Globe,
-  Plus,
+  Paperclip,
   Mic,
   MicOff,
   ChevronDown,
+  SlidersHorizontal,
   X,
   FileText,
-  Check,
-  Sparkles,
 } from 'lucide-react';
 import { AttachedFilePayload, EffortLevel, EFFORT_OPTIONS } from '../types/chat.ts';
 import {
@@ -19,6 +18,7 @@ import {
   readAndValidateBrowserFile,
   SUPPORTED_FILE_EXTENSIONS,
 } from '../lib/fileUpload.ts';
+import { EffortSlider } from './EffortSlider.tsx';
 
 interface ChatComposerProps {
   onSendMessage: (content: string, webSearch: boolean, attachments?: AttachedFilePayload[]) => void;
@@ -29,7 +29,6 @@ interface ChatComposerProps {
   searchStatus?: { status: string; query: string } | null;
   initialPrompt?: string;
   isCentered?: boolean;
-  onOpenWidgetCreator?: () => void;
 }
 
 export const ChatComposer: React.FC<ChatComposerProps> = ({
@@ -41,12 +40,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   searchStatus,
   initialPrompt,
   isCentered = false,
-  onOpenWidgetCreator,
 }) => {
   const [content, setContent] = useState('');
   const [webSearch, setWebSearch] = useState(false);
   const [isEffortOpen, setIsEffortOpen] = useState(false);
-  const [isActionsSheetOpen, setIsActionsSheetOpen] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -55,7 +52,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const effortMenuRef = useRef<HTMLDivElement>(null);
-  const actionsMenuRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
   const voiceBaseContentRef = useRef<string>('');
 
@@ -79,12 +75,18 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       if (effortMenuRef.current && !effortMenuRef.current.contains(e.target as Node)) {
         setIsEffortOpen(false);
       }
-      if (actionsMenuRef.current && !actionsMenuRef.current.contains(e.target as Node)) {
-        setIsActionsSheetOpen(false);
+    }
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setIsEffortOpen(false);
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
   }, []);
 
   const canSubmit = (content.trim().length > 0 || attachedFiles.length > 0) && !isGenerating;
@@ -203,23 +205,25 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const currentEffortObj = EFFORT_OPTIONS.find(o => o.level === effort) || EFFORT_OPTIONS[1];
 
   return (
-    <div className={`w-full max-w-3xl mx-auto px-3 sm:px-4 ${isCentered ? 'pb-2' : 'pb-safe pt-2 pb-3 sm:pb-4'}`}>
+    <div className={`w-full max-w-[800px] mx-auto px-3 sm:px-6 ${isCentered ? 'pb-2' : 'pb-safe pt-2 pb-3 sm:pb-4'}`}>
       {/* Live web searching indicator */}
       {searchStatus && (
-        <div className="mb-2 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-400/15 text-stone-800 dark:text-stone-200 text-xs border border-amber-400/40 w-fit mx-auto">
-          <Globe className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-          <span className="truncate max-w-[260px] sm:max-w-md">Searching web for &ldquo;{searchStatus.query}&rdquo;…</span>
+        <div className="mb-2 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F5B82E]/12 text-[#18181A] dark:text-[#F3F3F0] text-xs border border-[#F5B82E]/35 w-fit mx-auto">
+          <Globe className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />
+          <span className="truncate max-w-[260px] sm:max-w-md">
+            Searching web for &ldquo;{searchStatus.query}&rdquo;…
+          </span>
         </div>
       )}
 
       {/* Voice notice */}
       {voiceNotice && (
-        <div className="mb-2 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 text-xs border border-stone-200 dark:border-stone-700 w-fit mx-auto">
+        <div className="mb-2 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bm-elevated text-[#5C5C57] dark:text-[#A4A4A0] text-xs border w-fit mx-auto">
           <span>{voiceNotice}</span>
           <button
             type="button"
             onClick={() => setVoiceNotice(null)}
-            className="text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 cursor-pointer"
+            className="text-[#8A8A84] hover:text-[#18181A] dark:hover:text-[#F3F3F0] cursor-pointer"
             aria-label="Dismiss notice"
           >
             <X className="w-3.5 h-3.5" />
@@ -229,7 +233,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
       {/* File validation error notice */}
       {fileError && (
-        <div className="mb-2 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs border border-rose-200 dark:border-rose-800 max-w-2xl mx-auto">
+        <div className="mb-2 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs border border-rose-500/30 max-w-2xl mx-auto">
           <div className="flex items-center gap-2 min-w-0">
             <AlertCircle className="w-3.5 h-3.5 shrink-0" />
             <span>{fileError}</span>
@@ -237,7 +241,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           <button
             type="button"
             onClick={() => setFileError(null)}
-            className="text-rose-400 hover:text-rose-700 dark:hover:text-rose-200 cursor-pointer shrink-0"
+            className="text-rose-400 hover:text-rose-600 dark:hover:text-rose-200 cursor-pointer shrink-0"
             aria-label="Dismiss file error"
           >
             <X className="w-3.5 h-3.5" />
@@ -245,22 +249,22 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         </div>
       )}
 
-      {/* Composer Card */}
+      {/* Quiet Primary Composer */}
       <form
         onSubmit={handleSubmit}
-        className="relative bm-card border rounded-2xl shadow-sm hover:shadow-md focus-within:border-amber-400/80 dark:focus-within:border-amber-400/60 focus-within:ring-2 focus-within:ring-amber-400/20 transition-all p-2 flex flex-col"
+        className="relative bm-composer border rounded-[22px] shadow-xs focus-within:border-[var(--border-strong)] transition-[border-color,box-shadow] p-2.5 sm:p-3 flex flex-col gap-1.5 text-left"
       >
         {/* Attached files */}
         {attachedFiles.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 px-2.5 pt-1 pb-1.5">
+          <div className="flex flex-wrap gap-1.5 px-1.5 pt-0.5 pb-1">
             {attachedFiles.map((file, idx) => (
               <div
                 key={file.id || idx}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-stone-100 dark:bg-stone-800 text-stone-800 dark:text-stone-200 text-xs border border-stone-200 dark:border-stone-700"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] bm-elevated text-[#18181A] dark:text-[#F3F3F0] text-xs border"
               >
-                <FileText className="w-3 h-3 text-amber-500 shrink-0" />
+                <FileText className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />
                 <span className="font-medium truncate max-w-[130px] sm:max-w-[170px]">{file.name}</span>
-                <span className="text-[11px] font-mono tabular-nums text-stone-400">
+                <span className="text-[11px] font-mono tabular-nums text-[#8A8A84] dark:text-[#777A80]">
                   {file.lineCount}L · {file.sizeLabel}
                 </span>
                 <button
@@ -285,7 +289,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           placeholder="Ask Brahmāstra anything…"
           rows={1}
           disabled={isGenerating}
-          className="w-full px-3 py-2 text-base sm:text-[15px] bg-transparent text-stone-900 dark:text-stone-100 placeholder-stone-400 dark:placeholder-stone-500 resize-none focus:outline-hidden leading-relaxed max-h-[160px] sm:max-h-[180px]"
+          className="w-full px-1.5 py-1.5 text-base sm:text-[15px] bg-transparent text-[#18181A] dark:text-[#F3F3F0] placeholder-[#8A8A84] dark:placeholder-[#777A80] resize-none focus:outline-hidden leading-relaxed max-h-[160px] sm:max-h-[180px]"
         />
 
         {/* Hidden file input */}
@@ -298,234 +302,114 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           className="hidden"
         />
 
-        {/* Bottom Control Strip */}
-        <div className="flex items-center justify-between gap-2 px-1.5 pt-1 pb-0.5">
-          {/* Mobile + Action Sheet Trigger */}
-          <div className="relative sm:hidden" ref={actionsMenuRef}>
-            <button
-              type="button"
-              onClick={() => setIsActionsSheetOpen(prev => !prev)}
-              className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
-                isActionsSheetOpen || webSearch || effort !== 'mid'
-                  ? 'bg-amber-400 text-stone-950'
-                  : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700'
-              }`}
-              title="Open tools and actions"
-              aria-label="Open tools"
-            >
-              <Plus className={`w-4 h-4 transition-transform ${isActionsSheetOpen ? 'rotate-45' : ''}`} />
-            </button>
-
-            {isActionsSheetOpen && (
-              <div className="fixed inset-x-3 bottom-24 bm-popover border rounded-2xl shadow-2xl p-3 z-50 text-xs space-y-2.5">
-                <div className="flex items-center justify-between px-1 pb-1.5 border-b border-stone-200/70 dark:border-stone-800">
-                  <span className="font-semibold text-stone-900 dark:text-stone-100">Actions & Tools</span>
-                  <button
-                    type="button"
-                    onClick={() => setIsActionsSheetOpen(false)}
-                    className="p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 cursor-pointer"
-                    aria-label="Close actions sheet"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setWebSearch(prev => !prev)}
-                    className={`flex items-center gap-2 p-2.5 rounded-xl text-left transition-colors cursor-pointer border ${
-                      webSearch
-                        ? 'bg-amber-400/15 border-amber-400/70 text-stone-900 dark:text-stone-100 font-semibold'
-                        : 'bg-stone-50 dark:bg-stone-800/50 border-stone-200/70 dark:border-stone-700/60 text-stone-700 dark:text-stone-300'
-                    }`}
-                  >
-                    <Globe className={`w-4 h-4 ${webSearch ? 'text-amber-500' : 'text-stone-400'}`} />
-                    <div>
-                      <div className="font-medium text-xs">Web Search</div>
-                      <div className="text-[11px] text-stone-400">{webSearch ? 'Enabled' : 'Off'}</div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsActionsSheetOpen(false);
-                      fileInputRef.current?.click();
-                    }}
-                    className="flex items-center gap-2 p-2.5 rounded-xl text-left bg-stone-50 dark:bg-stone-800/50 border border-stone-200/70 dark:border-stone-700/60 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4 text-stone-400" />
-                    <div>
-                      <div className="font-medium text-xs">Attach File</div>
-                      <div className="text-[11px] text-stone-400">Code, TXT, JSON</div>
-                    </div>
-                  </button>
-
-                  {onOpenWidgetCreator && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsActionsSheetOpen(false);
-                        onOpenWidgetCreator();
-                      }}
-                      className="col-span-2 flex items-center gap-2 p-2.5 rounded-xl text-left bg-amber-400/15 border border-amber-400/40 text-stone-900 dark:text-stone-100 hover:bg-amber-400/25 transition-colors cursor-pointer"
-                    >
-                      <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
-                      <div>
-                        <div className="font-semibold text-xs">Widget Studio</div>
-                        <div className="text-[11px] text-stone-500 dark:text-stone-400">Interactive tools, charts, checklists</div>
-                      </div>
-                    </button>
-                  )}
-                </div>
-
-                <div className="pt-2 border-t border-stone-200/70 dark:border-stone-800">
-                  <div className="flex items-center justify-between mb-1.5 px-1">
-                    <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400">Reasoning Effort</span>
-                    <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold capitalize">{effort}</span>
-                  </div>
-                  <div className="grid grid-cols-4 gap-1">
-                    {EFFORT_OPTIONS.map(opt => (
-                      <button
-                        key={opt.level}
-                        type="button"
-                        onClick={() => onEffortChange(opt.level)}
-                        className={`py-1.5 text-[11px] rounded-lg font-medium transition-colors capitalize cursor-pointer ${
-                          effort === opt.level
-                            ? 'bg-amber-400 text-stone-950 font-semibold'
-                            : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300'
-                        }`}
-                      >
-                        {opt.level}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Desktop Left Controls */}
-          <div className="hidden sm:flex items-center gap-1.5 flex-wrap py-0.5 max-w-[calc(100%-48px)]">
+        {/* Single-Row Balanced Control Strip */}
+        <div className="flex items-center justify-between gap-2 pt-1">
+          {/* Left: Attach, Web Search, Effort Slider Popover */}
+          <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="w-8 h-8 rounded-lg hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              className="w-9 h-9 rounded-[11px] text-[#5C5C57] dark:text-[#A4A4A0] hover:text-[#18181A] dark:hover:text-[#F3F3F0] hover:bg-black/[0.05] dark:hover:bg-white/[0.06] flex items-center justify-center transition-colors cursor-pointer shrink-0"
               title="Attach text or code file"
               aria-label="Attach file"
             >
-              <Plus className="w-4 h-4" />
+              <Paperclip className="w-4 h-4" />
             </button>
 
             <button
               type="button"
               onClick={() => setWebSearch(prev => !prev)}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+              aria-pressed={webSearch}
+              className={`h-9 px-2.5 sm:px-3 rounded-[11px] flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer shrink-0 whitespace-nowrap border ${
                 webSearch
-                  ? 'bg-amber-400 text-stone-950 font-semibold'
-                  : 'bg-stone-100 dark:bg-stone-800/80 text-stone-600 dark:text-stone-300 hover:bg-stone-200/70 dark:hover:bg-stone-700/70 border border-stone-200/70 dark:border-stone-700/60'
+                  ? 'bg-[#F5B82E]/15 border-[#F5B82E]/45 text-[#8F5E00] dark:text-[#F5B82E] font-semibold'
+                  : 'border-transparent text-[#5C5C57] dark:text-[#A4A4A0] hover:text-[#18181A] dark:hover:text-[#F3F3F0] hover:bg-black/[0.05] dark:hover:bg-white/[0.06]'
               }`}
               title="Live web search grounding"
             >
-              <Globe className="w-3.5 h-3.5 shrink-0" />
-              <span>Web search</span>
+              <Globe className={`w-4 h-4 shrink-0 ${webSearch ? 'text-[#F5B82E]' : ''}`} />
+              <span className="hidden xs:inline sm:inline">Search</span>
             </button>
 
+            {/* Reasoning Effort Popover */}
             <div className="relative inline-block shrink-0" ref={effortMenuRef}>
               <button
                 type="button"
                 onClick={() => setIsEffortOpen(prev => !prev)}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-stone-100 dark:bg-stone-800/80 text-stone-700 dark:text-stone-200 hover:bg-stone-200/70 dark:hover:bg-stone-700/70 border border-stone-200/70 dark:border-stone-700/60 transition-colors cursor-pointer whitespace-nowrap"
-                title="Reasoning effort"
+                aria-expanded={isEffortOpen}
+                aria-label={`Reasoning effort: ${currentEffortObj.label}`}
+                className={`h-9 px-2.5 sm:px-3 rounded-[11px] flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap border ${
+                  isEffortOpen
+                    ? 'bg-black/[0.05] dark:bg-white/[0.07] border-[var(--border-strong)] text-[#18181A] dark:text-[#F3F3F0]'
+                    : 'border-transparent text-[#5C5C57] dark:text-[#A4A4A0] hover:text-[#18181A] dark:hover:text-[#F3F3F0] hover:bg-black/[0.05] dark:hover:bg-white/[0.06]'
+                }`}
+                title="Adjust reasoning effort"
               >
+                <SlidersHorizontal className="w-4 h-4 text-[#F5B82E] shrink-0" />
                 <span>Effort: {currentEffortObj.label}</span>
-                <ChevronDown className="w-3 h-3 text-stone-400 shrink-0" />
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-[#8A8A84] dark:text-[#777A80] shrink-0 transition-transform duration-150 ${
+                    isEffortOpen ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
 
               {isEffortOpen && (
-                <div className="absolute bottom-full left-0 mb-2 w-64 bm-popover border rounded-2xl shadow-2xl p-1.5 z-50 text-xs space-y-0.5">
-                  <div className="px-2.5 py-1.5 text-[11px] font-semibold text-stone-500 dark:text-stone-400 border-b border-stone-100 dark:border-stone-800">
-                    Reasoning Effort
-                  </div>
-                  {EFFORT_OPTIONS.map(opt => (
-                    <button
-                      key={opt.level}
-                      type="button"
-                      onClick={() => {
-                        onEffortChange(opt.level);
-                        setIsEffortOpen(false);
-                      }}
-                      className={`w-full flex items-start gap-2 px-2.5 py-2 rounded-xl text-left transition-colors cursor-pointer ${
-                        effort === opt.level
-                          ? 'bg-amber-400/15 text-stone-900 dark:text-stone-100 font-medium'
-                          : 'hover:bg-stone-100 dark:hover:bg-stone-800/60 text-stone-600 dark:text-stone-300'
-                      }`}
-                    >
-                      <div className="flex-1">
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold">{opt.label}</span>
-                          {effort === opt.level && (
-                            <Check className="w-3.5 h-3.5 text-amber-500" />
-                          )}
-                        </div>
-                        <p className="text-[11px] text-stone-500 dark:text-stone-400 font-normal mt-0.5">
-                          {opt.desc}
-                        </p>
-                      </div>
-                    </button>
-                  ))}
+                <div
+                  role="dialog"
+                  aria-label="Reasoning effort selector"
+                  className="fixed inset-x-3 bottom-24 sm:absolute sm:inset-x-auto sm:bottom-full sm:left-0 sm:mb-2.5 sm:w-[300px] bm-popover border rounded-2xl shadow-2xl p-4 z-50"
+                >
+                  <EffortSlider
+                    value={effort}
+                    onChange={onEffortChange}
+                    onAfterSelect={() => setIsEffortOpen(false)}
+                  />
                 </div>
               )}
             </div>
-
-            {onOpenWidgetCreator && (
-              <button
-                type="button"
-                onClick={onOpenWidgetCreator}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-stone-100 dark:bg-stone-800/80 text-stone-700 dark:text-stone-200 hover:border-amber-400 border border-stone-200/70 dark:border-stone-700/60 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-                title="Open Brahmāstra Widget Studio"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                <span>Widgets</span>
-              </button>
-            )}
           </div>
 
-          {/* Right Action */}
-          <div className="flex items-center gap-1 shrink-0">
+          {/* Right: Voice Input & Primary Send / Stop */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleSpeechRecognition}
+              disabled={isGenerating}
+              className={`w-9 h-9 rounded-[11px] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 ${
+                isRecording
+                  ? 'bg-rose-500 text-white'
+                  : 'text-[#5C5C57] dark:text-[#A4A4A0] hover:text-[#18181A] dark:hover:text-[#F3F3F0] hover:bg-black/[0.05] dark:hover:bg-white/[0.06]'
+              }`}
+              title={isRecording ? 'Stop voice dictation' : 'Voice input'}
+              aria-label={isRecording ? 'Stop voice dictation' : 'Voice input'}
+            >
+              {isRecording ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+            </button>
+
             {isGenerating ? (
               <button
                 type="button"
                 onClick={onStopGeneration}
-                className="w-9 h-9 rounded-xl bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-white text-white dark:text-stone-900 flex items-center justify-center transition-colors cursor-pointer"
+                className="w-9 h-9 rounded-xl bg-[#18181A] hover:bg-[#2A2A2E] dark:bg-[#F3F3F0] dark:hover:bg-white text-white dark:text-[#141416] flex items-center justify-center transition-colors cursor-pointer"
                 title="Stop generation"
                 aria-label="Stop generation"
               >
                 <Square className="w-3.5 h-3.5 fill-current" />
               </button>
-            ) : canSubmit ? (
+            ) : (
               <button
                 type="submit"
-                className="w-9 h-9 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 flex items-center justify-center transition-colors cursor-pointer"
+                disabled={!canSubmit}
+                className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors ${
+                  canSubmit
+                    ? 'bg-[#F5B82E] hover:bg-[#F7C752] text-[#18181A] cursor-pointer shadow-2xs'
+                    : 'bg-[#E8E6DF] dark:bg-[#24262A] text-[#8A8A84] dark:text-[#777A80] cursor-not-allowed'
+                }`}
                 title="Send message"
                 aria-label="Send message"
               >
-                <ArrowUp className="w-4 h-4 stroke-[2.5]" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={toggleSpeechRecognition}
-                className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
-                  isRecording
-                    ? 'bg-rose-500 text-white'
-                    : 'text-stone-400 hover:text-stone-800 dark:hover:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800'
-                }`}
-                title={isRecording ? 'Stop voice dictation' : 'Voice input'}
-                aria-label="Dictate with voice"
-              >
-                {isRecording ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                <ArrowUp className="w-4 h-4 stroke-[2.25]" />
               </button>
             )}
           </div>
@@ -533,11 +417,13 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       </form>
 
       {/* Quiet disclaimer */}
-      <div className="text-center mt-1.5">
-        <p className="text-[11px] text-stone-400 dark:text-stone-500">
-          Brahmāstra can make mistakes. Verify critical information.
-        </p>
-      </div>
+      {!isCentered && (
+        <div className="text-center mt-1.5">
+          <p className="text-[11px] text-[#8A8A84] dark:text-[#777A80]">
+            Brahmāstra can make mistakes. Verify critical information.
+          </p>
+        </div>
+      )}
     </div>
   );
 };

@@ -8,6 +8,7 @@ import {
   TARGET_MODELS,
   getModelsHealth,
   testAllModels,
+  retrySingleModel,
   resolveModelEndpoint,
   isSupportedModelId,
   getIsTesting,
@@ -36,6 +37,12 @@ import {
   WebSearchToolOutput,
 } from './src/server/tools.ts';
 import { validateServerAttachments } from './src/lib/fileUpload.ts';
+import {
+  buildAiToolSystemPrompt,
+  buildAiToolUserPrompt,
+  resolveAiToolResponse,
+} from './src/lib/builder/aiPrompt.ts';
+import { validateAndNormalizeToolDocument } from './src/lib/builder/validator.ts';
 
 dotenv.config();
 
@@ -51,6 +58,7 @@ app.use(express.json({ limit: '2mb' }));
 // Per-user/IP sliding-window rate limiters
 const chatRateLimiter = new SlidingWindowRateLimiter(60_000, 20);
 const diagnosticsRateLimiter = new SlidingWindowRateLimiter(60_000, 4);
+const singleModelProbeRateLimiter = new SlidingWindowRateLimiter(60_000, 15);
 
 const ALLOWED_EFFORTS = new Set<EffortLevel>(['low', 'mid', 'high', 'max']);
 
@@ -117,6 +125,52 @@ app.post(
       message: 'Model diagnostics initiated in background.',
       isTesting: true,
       models: getModelsHealth(),
+      progress: getDiagnosticsProgress(),
+    });
+  }
+);
+
+// Protected + rate-limited: Retry live probe for a single catalog model
+app.post(
+  '/api/models/probe',
+  requireFirebaseAuth,
+  createRateLimitMiddleware(singleModelProbeRateLimiter, 'Too many single-model probes.'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const rawModelId = typeof req.body?.modelId === 'string' ? req.body.modelId.trim() : '';
+    if (!rawModelId || !isSupportedModelId(rawModelId)) {
+      res.status(400).json({ error: 'Unsupported or invalid model ID.' });
+      return;
+    }
+
+    if (getIsTesting()) {
+      res.status(409).json({
+        error: 'A full model diagnostics run is already in progress.',
+        isTesting: true,
+        progress: getDiagnosticsProgress(),
+      });
+      return;
+    }
+
+    const apiKey = process.env.NVIDIA_API_KEY?.trim();
+    const baseUrl = process.env.NVIDIA_BASE_URL || 'https://integrate.api.nvidia.com/v1';
+    if (!apiKey) {
+      res.status(401).json({ error: 'NVIDIA_API_KEY is not configured.' });
+      return;
+    }
+
+    const result = await retrySingleModel(rawModelId, apiKey, baseUrl);
+    if (!result) {
+      res.status(404).json({ error: 'Model not found in catalog.' });
+      return;
+    }
+
+    const models = getModelsHealth();
+    res.json({
+      ok: true,
+      model: result,
+      models,
+      onlineCount: models.filter(m => m.status === 'online').length,
+      totalCount: models.length,
       progress: getDiagnosticsProgress(),
     });
   }
@@ -762,6 +816,140 @@ Instructions for Web Results:
       markRunningActivitiesInterrupted(message);
       res.write(`event: error\ndata: ${JSON.stringify({ error: `Connection failed: ${message}` })}\n\n`);
       res.end();
+    }
+  }
+);
+
+// Protected + rate-limited: Visual Tool Builder AI generation / targeted modification
+app.post(
+  '/api/tools/generate',
+  requireFirebaseAuth,
+  createRateLimitMiddleware(chatRateLimiter, 'Tool generation rate limit reached.'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const apiKey = process.env.NVIDIA_API_KEY?.trim();
+    const defaultModel = process.env.NVIDIA_MODEL || DEFAULT_MODEL;
+    const baseUrl = process.env.NVIDIA_BASE_URL || 'https://integrate.api.nvidia.com/v1';
+
+    if (!apiKey) {
+      res.status(401).json({
+        error: 'NVIDIA_API_KEY is not configured on the server.',
+        code: 'MISSING_API_KEY',
+      });
+      return;
+    }
+
+    const {
+      instruction,
+      mode: rawMode = 'generate',
+      currentTool,
+      model: requestedModel,
+    } = req.body || {};
+
+    if (typeof instruction !== 'string' || !instruction.trim() || instruction.trim().length > 2000) {
+      res.status(400).json({
+        error: 'Please enter a tool prompt between 1 and 2,000 characters.',
+      });
+      return;
+    }
+
+    const mode: 'generate' | 'modify' = rawMode === 'modify' ? 'modify' : 'generate';
+    const userModel = typeof requestedModel === 'string' && requestedModel.trim()
+      ? requestedModel.trim()
+      : defaultModel;
+
+    if (!/^[a-zA-Z0-9_\-\.\/]+$/.test(userModel) || userModel.length > 120 || !isSupportedModelId(userModel)) {
+      res.status(400).json({
+        error: 'Unsupported model identifier specified.',
+      });
+      return;
+    }
+
+    const ownerId = req.authUser?.uid || 'local';
+    let baseTool;
+    if (mode === 'modify') {
+      const baseValidation = validateAndNormalizeToolDocument(currentTool, ownerId);
+      if (!baseValidation.ok) {
+        res.status(400).json({
+          error: `Current tool could not be validated for modification: ${baseValidation.error}`,
+        });
+        return;
+      }
+      baseTool = baseValidation.tool;
+    }
+
+    const resolvedModel = resolveModelEndpoint(userModel);
+    const nvidiaUrl = `${baseUrl.replace(/\/+$/, '')}/chat/completions`;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort(new Error('AI tool generation timed out (>45s).'));
+    }, 45_000);
+
+    try {
+      const response = await fetch(nvidiaUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: resolvedModel,
+          messages: [
+            { role: 'system', content: buildAiToolSystemPrompt() },
+            {
+              role: 'user',
+              content: buildAiToolUserPrompt({
+                mode,
+                instruction: instruction.trim(),
+                currentTool: baseTool,
+              }),
+            },
+          ],
+          temperature: 0.25,
+          max_tokens: 4096,
+          stream: false,
+        }),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        const errText = await response.text().catch(() => response.statusText);
+        res.status(response.status === 429 ? 429 : 502).json({
+          error: `Model request failed (HTTP ${response.status}).`,
+          details: errText.slice(0, 400),
+        });
+        return;
+      }
+
+      const payload = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const rawContent = payload?.choices?.[0]?.message?.content || '';
+      const result = resolveAiToolResponse(rawContent, {
+        mode,
+        ownerId,
+        baseTool,
+      });
+
+      if (!result.ok) {
+        res.status(422).json({
+          error: result.error,
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        tool: result.tool,
+        warnings: result.warnings,
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      res.status(502).json({
+        error: `Could not generate tool: ${message}`,
+      });
+    } finally {
+      clearTimeout(timer);
     }
   }
 );

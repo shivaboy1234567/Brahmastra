@@ -8,6 +8,7 @@ import {
   AttachedFilePayload,
   Conversation,
   ChatMessage,
+  DiagnosticsProgress,
   EffortLevel,
   SearchSource,
   ServerHealth,
@@ -29,17 +30,11 @@ import {
   resolveCatalogModelId,
 } from '../lib/models/catalog.ts';
 import {
-  Terminal,
-  Sparkles,
   Key,
   AlertTriangle,
-  CheckSquare,
-  Network,
-  Table as TableIcon,
-  Code2,
   X,
 } from 'lucide-react';
-import { WidgetCreatorModal } from './WidgetCreatorModal.tsx';
+import { BrandMark } from './BrandMark.tsx';
 import type { WidgetActionEvent } from '../lib/widgets/types.ts';
 import {
   formatWidgetActionMessage,
@@ -50,45 +45,6 @@ interface ChatWorkspaceProps {
   isDark: boolean;
   onToggleDark: () => void;
 }
-
-const STARTER_PROMPTS = [
-  {
-    title: 'Checkboxes – Task Checklist',
-    description: 'Dynamic to-do list with clickable checkboxes and progress tracking',
-    prompt: 'Create an interactive task checklist for our launch sprint with progress tracking, priorities, and clickable task checkboxes.',
-    icon: CheckSquare,
-  },
-  {
-    title: 'SVG Graphics – Architecture Sketch',
-    description: 'Crisp scalable vector diagram of event-driven microservices',
-    prompt: 'Draw a high-resolution SVG diagram sketching a microservices event-driven architecture with client, gateway, Kafka bus, and inference worker services.',
-    icon: Code2,
-  },
-  {
-    title: 'Interactive Diagram – Lifecycle Explorer',
-    description: 'Explore multi-stage request lifecycle with clickable inspection nodes',
-    prompt: 'Create an interactive diagram showing how a user request travels through our edge proxy, server, and NVIDIA NIM inference model with latency metrics for each step.',
-    icon: Network,
-  },
-  {
-    title: 'Progressive Responses – How It Works',
-    description: 'Live step-by-step interactive explanation with playback simulation',
-    prompt: 'Provide a progressive live explanation of how MoE (Mixture of Experts) dynamic token routing works with interactive playback and key takeaways.',
-    icon: Sparkles,
-  },
-  {
-    title: 'Table Diagram – Model Benchmark',
-    description: 'Filterable and sortable comparison matrix with CSV export',
-    prompt: 'Generate an interactive table diagram comparing top LLM architectures on context window, TTFT latency, and recommended use cases.',
-    icon: TableIcon,
-  },
-  {
-    title: 'Calculators & Mini-Tools',
-    description: 'Live dinner bill splitter and compound growth financial calculator',
-    prompt: 'Show me an interactive bill splitting calculator for a dinner of 5 people with tip, and demonstrate compound interest with a live calculator widget.',
-    icon: Terminal,
-  },
-];
 
 const LAST_MODEL_STORAGE_KEY = 'brahmastra_last_model';
 const SIDEBAR_COLLAPSED_KEY = 'brahmastra_sidebar_collapsed';
@@ -135,12 +91,13 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
   const [isGenerating, setIsGenerating] = useState(false);
   const [effort, setEffort] = useState<EffortLevel>('mid');
   const [modelsHealth, setModelsHealth] = useState<ModelStatus[]>([]);
+  const [diagnosticsProgress, setDiagnosticsProgress] = useState<DiagnosticsProgress | null>(null);
   const [isTestingModels, setIsTestingModels] = useState(false);
+  const [retryingModelIds, setRetryingModelIds] = useState<Record<string, boolean>>({});
   const [searchStatus, setSearchStatus] = useState<{ status: string; query: string } | null>(null);
   const [serverHealth, setServerHealth] = useState<ServerHealth | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [initialPrompt, setInitialPrompt] = useState<string>('');
-  const [isWidgetCreatorOpen, setIsWidgetCreatorOpen] = useState(false);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -216,6 +173,12 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
 
         if (mounted && modelsRes.ok) {
           const mData: ModelsHealthResponse = await modelsRes.json();
+          if (mData.progress) {
+            setDiagnosticsProgress(mData.progress);
+          }
+          if (typeof mData.isTesting === 'boolean' && !isPollingDiagnosticsRef.current) {
+            setIsTestingModels(mData.isTesting);
+          }
           if (Array.isArray(mData.models)) {
             setModelsHealth(mData.models);
 
@@ -265,11 +228,20 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
         return;
       }
 
-      const maxPolls = 45;
+      const initialData: ModelsHealthResponse = await triggerRes.json().catch(() => ({} as ModelsHealthResponse));
+      if (Array.isArray(initialData.models)) {
+        setModelsHealth(initialData.models);
+      }
+      if (initialData.progress) {
+        setDiagnosticsProgress(initialData.progress);
+      }
+
+      // 120 * 1200ms = 144s ceiling accommodates 15s probe timeouts across full catalog cleanly
+      const maxPolls = 120;
       for (let i = 0; i < maxPolls; i++) {
         if (!isPollingDiagnosticsRef.current) break;
 
-        await new Promise(r => setTimeout(r, 2000));
+        await new Promise(r => setTimeout(r, 1200));
         if (!isPollingDiagnosticsRef.current) break;
 
         const pollHeaders = await getAuthHeaders();
@@ -278,6 +250,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
           const data: ModelsHealthResponse = await res.json();
           if (Array.isArray(data.models)) {
             setModelsHealth(data.models);
+          }
+          if (data.progress) {
+            setDiagnosticsProgress(data.progress);
           }
           if (data.isTesting === false) {
             break;
@@ -289,6 +264,64 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     } finally {
       setIsTestingModels(false);
       isPollingDiagnosticsRef.current = false;
+    }
+  };
+
+  const handleRetrySingleModel = async (modelId: string) => {
+    if (!modelId || isPollingDiagnosticsRef.current || retryingModelIds[modelId]) return;
+
+    setRetryingModelIds(prev => ({ ...prev, [modelId]: true }));
+    setModelsHealth(prev =>
+      prev.map(m => (m.id === modelId ? { ...m, status: 'checking', error: undefined } : m))
+    );
+
+    try {
+      const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/models/probe', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ modelId }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.models)) {
+          setModelsHealth(data.models);
+        } else if (data.model) {
+          setModelsHealth(prev => prev.map(m => (m.id === data.model.id ? data.model : m)));
+        }
+        if (data.progress) {
+          setDiagnosticsProgress(data.progress);
+        }
+      } else {
+        const errPayload = await res.json().catch(() => ({}));
+        setModelsHealth(prev =>
+          prev.map(m =>
+            m.id === modelId
+              ? {
+                  ...m,
+                  status: 'offline',
+                  error: errPayload.error || `Retry failed (HTTP ${res.status})`,
+                  lastChecked: Date.now(),
+                }
+              : m
+          )
+        );
+      }
+    } catch {
+      setModelsHealth(prev =>
+        prev.map(m =>
+          m.id === modelId
+            ? { ...m, status: 'offline', error: 'Network error during model retry', lastChecked: Date.now() }
+            : m
+        )
+      );
+    } finally {
+      setRetryingModelIds(prev => {
+        const next = { ...prev };
+        delete next[modelId];
+        return next;
+      });
     }
   };
 
@@ -828,13 +861,16 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
           onSelectModel={setSelectedModel}
           availableModels={serverHealth?.availableModels}
           modelsHealth={modelsHealth}
+          diagnosticsProgress={diagnosticsProgress}
           onRecheckModels={handleRecheckModels}
+          onRetryModel={handleRetrySingleModel}
+          retryingModelIds={retryingModelIds}
           isTestingModels={isTestingModels}
           effort={effort}
           onEffortChange={handleEffortChange}
           showWork={showWork}
           onToggleShowWork={() => setShowWork(prev => !prev)}
-          onNewChat={handleNewChat}
+          hasActiveConversation={Boolean(activeConversation && activeConversation.messages.length > 0)}
           onShareChat={() => {
             if (activeConversation) {
               const url = window.location.href;
@@ -929,82 +965,15 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
         {/* Content area: Centered empty state or Active message thread */}
         <div className="flex-1 min-h-0 overflow-y-auto smooth-scroll scroll-pb-32">
           {isEmptyConversation ? (
-            <div className="min-h-full flex flex-col items-center justify-center px-3.5 py-6 sm:p-8 text-center max-w-3xl mx-auto">
-              <div className="w-9 h-9 rounded-full bg-amber-400/20 border border-amber-400/40 flex items-center justify-center mb-4 shadow-2xs">
-                <span className="w-3.5 h-3.5 rounded-full bg-amber-400" />
-              </div>
+            <div className="min-h-full flex flex-col items-center justify-center px-4 py-8 text-center">
+              <BrandMark className="w-8 h-8 mb-4" />
 
-              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-stone-900 dark:text-stone-100 mb-2">
+              <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight text-[#18181A] dark:text-[#F3F3F0] mb-2">
                 What can I help with?
               </h1>
-              <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mb-5 sm:mb-7">
-                {selectedModelMeta
-                  ? `${selectedModelMeta.displayName} · ${selectedModelMeta.publisher}`
-                  : activeModelDisplayName}
+              <p className="text-sm text-[#5C5C57] dark:text-[#A4A4A0] mb-7 max-w-md leading-relaxed">
+                Ask anything, search the web, work with code, or build interactive tools directly in chat.
               </p>
-
-              {/* Starter Prompts */}
-              <div className="w-full max-w-2xl mb-4 sm:mb-6">
-                {/* Mobile horizontal strip */}
-                <div className="flex sm:hidden items-center gap-1.5 overflow-x-auto no-scrollbar py-1 px-1 justify-start">
-                  {STARTER_PROMPTS.map((card, i) => {
-                    const Icon = card.icon;
-                    return (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => handleSendMessage(card.prompt, false)}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bm-card text-stone-700 dark:text-stone-300 text-xs font-medium shrink-0 active:scale-95 shadow-2xs"
-                      >
-                        <Icon className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                        <span>{card.title.split('–')[0].trim()}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Desktop interactive capabilities grid */}
-                <div className="hidden sm:block">
-                  <div className="flex items-center justify-between mb-2.5 px-0.5">
-                    <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
-                      Interactive Widgets
-                    </span>
-
-                    <button
-                      type="button"
-                      onClick={() => setIsWidgetCreatorOpen(true)}
-                      className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-amber-400 text-stone-950 hover:bg-amber-300 active:scale-98 transition-all shadow-2xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Widget Studio</span>
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5 text-left">
-                    {STARTER_PROMPTS.map((card, i) => {
-                      const Icon = card.icon;
-                      return (
-                        <button
-                          key={i}
-                          type="button"
-                          onClick={() => handleSendMessage(card.prompt, false)}
-                          className="p-3.5 rounded-2xl bm-card hover:border-amber-400/80 dark:hover:border-amber-400/60 active:scale-99 transition-all text-left group shadow-2xs cursor-pointer hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                        >
-                          <div className="flex items-center gap-2 mb-1">
-                            <Icon className="w-4 h-4 text-stone-400 group-hover:text-amber-500 transition-colors shrink-0" />
-                            <span className="text-xs font-semibold text-stone-900 dark:text-stone-100 truncate">
-                              {card.title}
-                            </span>
-                          </div>
-                          <p className="text-xs text-stone-500 dark:text-stone-400 line-clamp-1 leading-relaxed">
-                            {card.description}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
 
               {/* Centered Composer */}
               <div className="w-full">
@@ -1017,7 +986,6 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
                   searchStatus={searchStatus}
                   initialPrompt={initialPrompt}
                   isCentered={true}
-                  onOpenWidgetCreator={() => setIsWidgetCreatorOpen(true)}
                 />
               </div>
             </div>
@@ -1054,7 +1022,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
 
         {/* Pinned Bottom Composer when inside an active conversation */}
         {!isEmptyConversation && (
-          <div className="shrink-0 bg-gradient-to-t from-[#FBFBFA] via-[#FBFBFA]/95 to-transparent dark:from-[#161614] dark:via-[#161614]/95 pt-1">
+          <div className="shrink-0 bg-gradient-to-t from-[#FAF9F6] via-[#FAF9F6]/95 to-transparent dark:from-[#141416] dark:via-[#141416]/95 pt-1">
             <ChatComposer
               onSendMessage={handleSendMessage}
               onStopGeneration={handleStopGeneration}
@@ -1063,16 +1031,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
               onEffortChange={handleEffortChange}
               searchStatus={searchStatus}
               initialPrompt={initialPrompt}
-              onOpenWidgetCreator={() => setIsWidgetCreatorOpen(true)}
             />
           </div>
         )}
-
-        <WidgetCreatorModal
-          isOpen={isWidgetCreatorOpen}
-          onClose={() => setIsWidgetCreatorOpen(false)}
-          onInsertPrompt={prompt => handleSendMessage(prompt, false)}
-        />
       </div>
     </div>
   );

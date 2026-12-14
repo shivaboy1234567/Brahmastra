@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight, Globe, Cpu, Sliders, ShieldCheck, Key, Moon, Sun, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { BrandMark } from './BrandMark.tsx';
 
 interface LandingPageProps {
   isDark: boolean;
@@ -29,12 +30,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isDark, onToggleDark }
   return (
     <div className="min-h-screen flex flex-col bm-canvas text-stone-900 dark:text-stone-100 transition-colors">
       {/* Top Bar */}
-      <header className="h-16 border-b border-[var(--border-hairline)] px-4 sm:px-10 flex items-center justify-between gap-3 sm:gap-8 sticky top-0 z-40 bg-[#FBFBFA]/90 dark:bg-[#141416]/90 backdrop-blur-md pt-safe">
+      <header className="h-16 border-b border-[var(--border-hairline)] px-4 sm:px-10 flex items-center justify-between gap-3 sm:gap-8 sticky top-0 z-40 bg-[#FAF9F6]/90 dark:bg-[#141416]/90 backdrop-blur-md pt-safe">
         <a
           href="/"
-          className="flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight text-stone-900 dark:text-stone-100 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-lg"
+          className="flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight text-[#18181A] dark:text-[#F3F3F0] whitespace-nowrap shrink-0 rounded-lg"
         >
-          <span className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-[#FDE047] shadow-xs" />
+          <BrandMark className="w-5 h-5 shrink-0" />
           <span>Brahmāstra</span>
         </a>
 
@@ -75,7 +76,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isDark, onToggleDark }
             type="button"
             onClick={handleGoogleSignIn}
             disabled={loggingIn}
-            className="flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-4 py-2 text-xs font-semibold text-stone-950 bg-[#FDE047] hover:bg-[#FACC15] active:scale-98 rounded-xl transition-all shadow-xs cursor-pointer whitespace-nowrap shrink-0 min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-4 py-2 text-xs font-semibold text-[#18181A] bg-[#F5B82E] hover:bg-[#F7C752] active:scale-98 rounded-xl transition-all shadow-xs cursor-pointer whitespace-nowrap shrink-0 min-h-[36px]"
           >
             <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
               <path
@@ -106,15 +107,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isDark, onToggleDark }
           NVIDIA NIM · Interactive Widgets · Live Grounding
         </p>
 
-        <h1 className="text-3xl sm:text-5xl md:text-6xl font-bold tracking-tight text-stone-900 dark:text-stone-100 mb-4 sm:mb-6 max-w-3xl leading-[1.14]">
+        <h1 className="text-3xl sm:text-5xl md:text-6xl font-bold tracking-tight text-[#18181A] dark:text-[#F3F3F0] mb-4 sm:mb-6 max-w-3xl leading-[1.14]">
           Minimalist Intelligence. <br />
           <span className="relative inline-block">
             <span className="relative z-10">Real-Time Grounding.</span>
-            <span className="absolute bottom-1.5 left-0 right-0 h-2.5 sm:h-3 bg-[#FDE047] dark:bg-[#FACC15]/40 -z-0 rounded-xs -rotate-0.5" />
+            <span className="absolute bottom-1.5 left-0 right-0 h-2.5 sm:h-3 bg-[#F5B82E]/65 dark:bg-[#F5B82E]/35 -z-0 rounded-xs -rotate-0.5" />
           </span>
         </h1>
 
-        <p className="text-base sm:text-xl text-stone-600 dark:text-stone-300 max-w-2xl mb-8 sm:mb-10 leading-relaxed font-normal">
+        <p className="text-base sm:text-xl text-[#5C5C57] dark:text-[#A4A4A0] max-w-2xl mb-8 sm:mb-10 leading-relaxed font-normal">
           A distraction-free conversational AI workspace. Brahmāstra pairs NVIDIA NIM inference with live web grounding and interactive widgets for clear, verifiable thinking.
         </p>
 
@@ -123,7 +124,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ isDark, onToggleDark }
             type="button"
             onClick={handleGoogleSignIn}
             disabled={loggingIn}
-            className="w-full sm:w-auto flex items-center justify-center gap-3 px-6 sm:px-8 py-3.5 bg-[#FDE047] hover:bg-[#FACC15] text-stone-950 font-semibold text-base rounded-2xl shadow-sm transition-all active:scale-98 cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="w-full sm:w-auto flex items-center justify-center gap-3 px-6 sm:px-8 py-3.5 bg-[#F5B82E] hover:bg-[#F7C752] text-[#18181A] font-semibold text-base rounded-2xl shadow-sm transition-all active:scale-98 cursor-pointer min-h-[48px]"
           >
             <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
               <path

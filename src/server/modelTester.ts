@@ -17,6 +17,8 @@ export interface ModelDefinition {
   description?: string;
 }
 
+export const MODEL_PROBE_TIMEOUT_MS = 15000;
+
 export const NVIDIA_NIM_FREE_MODELS = {
   chat: MODEL_CATALOG.map(m => m.modelId),
   specialized: [] as string[],
@@ -117,14 +119,89 @@ export async function syncCatalogAvailabilityFromEndpoint(
 }
 
 /**
+ * Reads an inference probe stream until the first non-empty SSE `data:` event
+ * (or non-empty JSON payload for non-streaming JSON responses).
+ * Returns true if the model emitted a valid completion event, false if the stream closed empty.
+ */
+async function awaitFirstProbeEvent(response: Response): Promise<boolean> {
+  if (!response.body) {
+    return true;
+  }
+
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  const isJsonResponse = contentType.includes('application/json');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (value) {
+        buffer += decoder.decode(value, { stream: !done });
+
+        if (isJsonResponse) {
+          if (buffer.trim().length > 0) {
+            return true;
+          }
+        } else {
+          const lines = buffer.split(/\r?\n/);
+          buffer = done ? '' : (lines.pop() ?? '');
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (trimmed.startsWith('data:') && trimmed.slice(5).trim().length > 0) {
+              return true;
+            }
+          }
+
+          if (done) {
+            const remaining = buffer.trim();
+            if (remaining.startsWith('data:') && remaining.slice(5).trim().length > 0) {
+              return true;
+            }
+          }
+        }
+      }
+
+      if (done) {
+        if (isJsonResponse) {
+          return buffer.trim().length > 0;
+        }
+        const remaining = buffer.trim();
+        return remaining.startsWith('data:') && remaining.slice(5).trim().length > 0;
+      }
+    }
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+}
+
+function parseRetryAfterSeconds(headerVal: string | null): number | undefined {
+  if (!headerVal) return undefined;
+  const trimmed = headerVal.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const parsed = parseInt(trimmed, 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+  }
+  const targetDateMs = Date.parse(trimmed);
+  if (!Number.isNaN(targetDateMs)) {
+    const deltaSec = Math.ceil((targetDateMs - Date.now()) / 1000);
+    return deltaSec > 0 ? deltaSec : undefined;
+  }
+  return undefined;
+}
+
+/**
  * Tests an individual model with a lightweight dry probe (2 tokens max).
+ * Waits for the first non-empty SSE `data:` event before reporting 'online'.
  * Accurately classifies HTTP 200, 400, 401, 403, 404, 410, 429, 5xx, timeouts, and connection errors.
  */
 export async function probeSingleModel(
   model: ModelDefinition,
   apiKey: string,
   baseUrl: string,
-  timeoutMs = 5000
+  timeoutMs = MODEL_PROBE_TIMEOUT_MS
 ): Promise<ModelStatus> {
   const actualId = resolveModelEndpoint(model.id);
   const endpoint = `${baseUrl.replace(/\/+$/, '')}/chat/completions`;
@@ -150,11 +227,28 @@ export async function probeSingleModel(
       signal: controller.signal,
     });
 
-    clearTimeout(timeout);
-    const latencyMs = Date.now() - startTime;
-
     if (response.ok) {
-      response.body?.cancel().catch(() => {});
+      const receivedFirstEvent = await awaitFirstProbeEvent(response);
+      const latencyMs = Math.max(1, Date.now() - startTime);
+
+      if (!receivedFirstEvent) {
+        const status: ModelStatus = {
+          id: model.id,
+          name: model.name,
+          publisher: model.publisher,
+          tier: model.tier,
+          category: model.category,
+          status: 'offline',
+          catalogVerified: previous?.catalogVerified,
+          latencyMs,
+          statusCode: response.status,
+          error: 'Empty inference stream received from model endpoint',
+          lastChecked: Date.now(),
+        };
+        modelHealthCache.set(model.id, status);
+        return status;
+      }
+
       const status: ModelStatus = {
         id: model.id,
         name: model.name,
@@ -178,6 +272,7 @@ export async function probeSingleModel(
       rawErrorText = response.statusText;
     }
 
+    const latencyMs = Math.max(1, Date.now() - startTime);
     response.body?.cancel().catch(() => {});
 
     let healthStatus: ModelHealthStatus = 'offline';
@@ -216,13 +311,7 @@ export async function probeSingleModel(
       case 429: {
         healthStatus = 'rate_limited';
         isRateLimited = true;
-        const retryHeader = response.headers.get('retry-after');
-        if (retryHeader) {
-          const parsed = parseInt(retryHeader, 10);
-          if (!isNaN(parsed)) {
-            retryAfterSec = parsed;
-          }
-        }
+        retryAfterSec = parseRetryAfterSeconds(response.headers.get('retry-after'));
         errorDetail = retryAfterSec
           ? `Rate limited (retry in ${retryAfterSec}s)`
           : 'Rate limit exceeded (temporary quota)';
@@ -258,7 +347,6 @@ export async function probeSingleModel(
     modelHealthCache.set(model.id, status);
     return status;
   } catch (err: unknown) {
-    clearTimeout(timeout);
     const isTimeout =
       controller.signal.aborted ||
       (err instanceof Error &&
@@ -267,6 +355,7 @@ export async function probeSingleModel(
           err.message.toLowerCase().includes('timeout') ||
           err.message.toLowerCase().includes('abort')));
 
+    const timeoutSec = Math.max(1, Math.round(timeoutMs / 1000));
     const status: ModelStatus = {
       id: model.id,
       name: model.name,
@@ -275,11 +364,15 @@ export async function probeSingleModel(
       category: model.category,
       status: isTimeout ? 'timeout' : 'offline',
       catalogVerified: previous?.catalogVerified,
-      error: isTimeout ? `Probe timeout (>${Math.round(timeoutMs / 1000)}s)` : 'Network connection failed',
+      error: isTimeout
+        ? `Probe timeout — no first token within ${timeoutSec}s`
+        : 'Network connection failed',
       lastChecked: Date.now(),
     };
     modelHealthCache.set(model.id, status);
     return status;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
@@ -291,6 +384,34 @@ export function getIsTesting(): boolean {
 
 export function getDiagnosticsProgress(): DiagnosticsProgress {
   return { ...currentProgress };
+}
+
+/**
+ * Retries diagnostics for a single catalog model without resetting other cached statuses.
+ */
+export async function retrySingleModel(
+  modelId: string,
+  apiKey: string,
+  baseUrl: string,
+  timeoutMs = MODEL_PROBE_TIMEOUT_MS
+): Promise<ModelStatus | null> {
+  const canonicalId = resolveModelEndpoint(modelId);
+  const modelDef = TARGET_MODELS.find(m => m.id === canonicalId);
+  if (!modelDef) return null;
+
+  const previous = modelHealthCache.get(modelDef.id);
+  modelHealthCache.set(modelDef.id, {
+    id: modelDef.id,
+    name: modelDef.name,
+    publisher: modelDef.publisher,
+    tier: modelDef.tier,
+    category: modelDef.category,
+    status: 'checking',
+    catalogVerified: previous?.catalogVerified,
+    lastChecked: previous?.lastChecked || 0,
+  });
+
+  return probeSingleModel(modelDef, apiKey, baseUrl, timeoutMs);
 }
 
 /**
@@ -340,7 +461,7 @@ export function testAllModels(
           currentProgress.currentModel = model.name;
 
           try {
-            await probeSingleModel(model, apiKey, baseUrl, 5000);
+            await probeSingleModel(model, apiKey, baseUrl, MODEL_PROBE_TIMEOUT_MS);
           } catch (probeErr) {
             console.warn(`[ModelTester] Unexpected error probing ${model.id}:`, probeErr);
           }
@@ -381,7 +502,7 @@ export async function performLightweightStartupCheck(
   const modelDef = TARGET_MODELS.find(m => m.id === primaryModelId) || TARGET_MODELS[0];
   if (!modelDef) return null;
   try {
-    return await probeSingleModel(modelDef, apiKey, baseUrl, 5000);
+    return await probeSingleModel(modelDef, apiKey, baseUrl, MODEL_PROBE_TIMEOUT_MS);
   } catch (err) {
     console.warn('[ModelTester] Initial lightweight probe error:', err);
     return null;

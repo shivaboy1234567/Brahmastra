@@ -1,11 +1,14 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
   Cpu,
+  Eye,
+  Info,
   RefreshCw,
   Search,
-  Sliders,
+  Sparkles,
+  Wrench,
   X,
 } from 'lucide-react';
 import {
@@ -16,18 +19,29 @@ import {
   ModelTier,
 } from '../lib/models/catalog.ts';
 import {
-  EFFORT_OPTIONS,
+  getModelStatusPresentation,
+  getModelTierStyle,
+  MergedModelItem,
+  sortCatalogModels,
+} from '../lib/models/presentation.ts';
+import {
+  DiagnosticsProgress,
   EffortLevel,
   ModelOption,
   ModelStatus,
 } from '../types/chat.ts';
+import { EffortSlider } from './EffortSlider.tsx';
+import { ModelInfoPopover, RectBox } from './ModelInfoPopover.tsx';
 
 interface ModelSelectorProps {
   selectedModel: string;
   onSelectModel?: (modelId: string) => void;
   availableModels?: ModelOption[];
   modelsHealth?: ModelStatus[];
+  diagnosticsProgress?: DiagnosticsProgress | null;
   onRecheckModels?: () => void;
+  onRetryModel?: (modelId: string) => void;
+  retryingModelIds?: Record<string, boolean>;
   isTestingModels?: boolean;
   effort?: EffortLevel;
   onEffortChange?: (effort: EffortLevel) => void;
@@ -36,9 +50,16 @@ interface ModelSelectorProps {
 type TierFilter = 'all' | ModelTier;
 type CapabilityFilter = 'all' | 'reasoning' | 'multimodal' | 'tools';
 
-interface MergedModelItem {
-  catalog: CatalogModel;
-  health?: ModelStatus;
+function toRectBox(rect: DOMRect | null | undefined): RectBox | null {
+  if (!rect) return null;
+  return {
+    top: rect.top,
+    left: rect.left,
+    right: rect.right,
+    bottom: rect.bottom,
+    width: rect.width,
+    height: rect.height,
+  };
 }
 
 export const ModelSelector: React.FC<ModelSelectorProps> = ({
@@ -46,7 +67,10 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
   onSelectModel,
   availableModels = [],
   modelsHealth = [],
+  diagnosticsProgress = null,
   onRecheckModels,
+  onRetryModel,
+  retryingModelIds = {},
   isTestingModels = false,
   effort = 'mid',
   onEffortChange,
@@ -57,27 +81,78 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
   const [capabilityFilter, setCapabilityFilter] = useState<CapabilityFilter>('all');
   const [publisherFilter, setPublisherFilter] = useState<string>('all');
 
+  // Popover inspection state
+  const [inspectedModelId, setInspectedModelId] = useState<string | null>(null);
+  const [isPinnedPopover, setIsPinnedPopover] = useState(false);
+  const [anchorRect, setAnchorRect] = useState<RectBox | null>(null);
+  const [dropdownRect, setDropdownRect] = useState<RectBox | null>(null);
+
   const containerRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const hoverOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearHoverTimers = useCallback(() => {
+    if (hoverOpenTimerRef.current) {
+      clearTimeout(hoverOpenTimerRef.current);
+      hoverOpenTimerRef.current = null;
+    }
+    if (hoverCloseTimerRef.current) {
+      clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const closePopover = useCallback(() => {
+    clearHoverTimers();
+    setInspectedModelId(null);
+    setIsPinnedPopover(false);
+    setAnchorRect(null);
+  }, [clearHoverTimers]);
+
+  useEffect(() => {
+    return () => clearHoverTimers();
+  }, [clearHoverTimers]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      closePopover();
+    }
+  }, [isOpen, closePopover]);
 
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as HTMLElement | null;
+      const clickedInsideSelector = Boolean(containerRef.current?.contains(target));
+      const clickedInsidePopover = Boolean(target?.closest('[data-model-info-popover="true"]'));
+
+      if (!clickedInsideSelector && !clickedInsidePopover) {
+        closePopover();
         setIsOpen(false);
       }
     }
+
     function handleEscape(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
+      if (e.key !== 'Escape') return;
+      if (inspectedModelId) {
+        e.stopPropagation();
+        closePopover();
+        return;
+      }
+      if (isOpen) {
         setIsOpen(false);
       }
     }
+
     document.addEventListener('mousedown', handleOutside);
     document.addEventListener('keydown', handleEscape);
     return () => {
       document.removeEventListener('mousedown', handleOutside);
       document.removeEventListener('keydown', handleEscape);
     };
-  }, []);
+  }, [isOpen, inspectedModelId, closePopover]);
 
   useEffect(() => {
     if (isOpen) {
@@ -148,75 +223,96 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
       return true;
     });
 
-    // Sort verified online models first, keeping active model easy to spot
-    return [...list].sort((a, b) => {
-      const aStatus = a.health?.status;
-      const bStatus = b.health?.status;
-      if (aStatus === 'online' && bStatus !== 'online') return -1;
-      if (aStatus !== 'online' && bStatus === 'online') return 1;
-      if (aStatus === 'online' && bStatus === 'online') {
-        return (a.health?.latencyMs || 9999) - (b.health?.latencyMs || 9999);
-      }
-      return 0;
-    });
+    return sortCatalogModels(list);
   }, [mergedModels, searchQuery, tierFilter, publisherFilter, capabilityFilter]);
 
   const selectedCatalog = getCatalogModel(selectedModel);
   const selectedHealth = healthMap.get(selectedModel);
+  const selectedStatus = getModelStatusPresentation(selectedHealth);
   const onlineCount = mergedModels.filter(m => m.health?.status === 'online').length;
+  const hasAnyChecked = mergedModels.some(m => (m.health?.lastChecked || 0) > 0);
+  const activeTesting = isTestingModels || Boolean(diagnosticsProgress?.isTesting);
 
-  const getStatusLabel = (health?: ModelStatus) => {
-    const st = health?.status || 'unverified';
-    if (st === 'online') {
-      return {
-        text: health?.latencyMs ? `${health.latencyMs}ms` : 'Online',
-        tone: 'text-emerald-700 dark:text-emerald-400',
-        dot: 'bg-emerald-500',
-      };
+  const testedCount = diagnosticsProgress?.completed ?? 0;
+  const totalCount = diagnosticsProgress?.total || mergedModels.length;
+  const remainingCount = Math.max(0, totalCount - testedCount);
+  const progressPercent =
+    totalCount > 0 ? Math.min(100, Math.round((testedCount / totalCount) * 100)) : 0;
+
+  const inspectedItem = useMemo(
+    () => mergedModels.find(m => m.catalog.modelId === inspectedModelId) || null,
+    [mergedModels, inspectedModelId]
+  );
+
+  const syncAnchorRect = useCallback((modelId: string) => {
+    const rowEl = rowRefs.current[modelId];
+    setAnchorRect(toRectBox(rowEl?.getBoundingClientRect()));
+    setDropdownRect(toRectBox(dropdownRef.current?.getBoundingClientRect()));
+  }, []);
+
+  const handleRowMouseEnter = (modelId: string) => {
+    if (isPinnedPopover) return;
+    if (hoverCloseTimerRef.current) {
+      clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
     }
-    if (st === 'checking') {
-      return {
-        text: 'Checking…',
-        tone: 'text-amber-600 dark:text-amber-400',
-        dot: 'bg-amber-400',
-      };
+    if (hoverOpenTimerRef.current) {
+      clearTimeout(hoverOpenTimerRef.current);
     }
-    if (st === 'rate_limited') {
-      return {
-        text: 'Rate limited',
-        tone: 'text-amber-700 dark:text-amber-400',
-        dot: 'bg-amber-400',
-      };
-    }
-    if (st === 'timeout' || st === 'server_error') {
-      return {
-        text: st === 'timeout' ? 'Timed out' : 'Busy',
-        tone: 'text-amber-700 dark:text-amber-400',
-        dot: 'bg-amber-400',
-      };
-    }
-    if (st === 'unauthorized' || st === 'forbidden') {
-      return {
-        text: 'Key required',
-        tone: 'text-rose-600 dark:text-rose-400',
-        dot: 'bg-rose-500',
-      };
-    }
-    if (st === 'not_found' || st === 'retired' || st === 'offline') {
-      return {
-        text: st === 'retired' ? 'Retired' : 'Unavailable',
-        tone: 'text-rose-600 dark:text-rose-400',
-        dot: 'bg-rose-500',
-      };
-    }
-    return {
-      text: 'Catalog verified',
-      tone: 'text-stone-500 dark:text-stone-400',
-      dot: 'bg-stone-400 dark:bg-stone-500',
-    };
+
+    hoverOpenTimerRef.current = setTimeout(() => {
+      syncAnchorRect(modelId);
+      setInspectedModelId(modelId);
+      setIsPinnedPopover(false);
+    }, 190);
   };
 
-  const activeTriggerStatus = getStatusLabel(selectedHealth);
+  const handleRowMouseLeave = () => {
+    if (isPinnedPopover) return;
+    if (hoverOpenTimerRef.current) {
+      clearTimeout(hoverOpenTimerRef.current);
+      hoverOpenTimerRef.current = null;
+    }
+    hoverCloseTimerRef.current = setTimeout(() => {
+      setInspectedModelId(null);
+      setAnchorRect(null);
+    }, 140);
+  };
+
+  const handlePopoverMouseEnter = () => {
+    if (hoverCloseTimerRef.current) {
+      clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+  };
+
+  const handlePopoverMouseLeave = () => {
+    if (isPinnedPopover) return;
+    hoverCloseTimerRef.current = setTimeout(() => {
+      setInspectedModelId(null);
+      setAnchorRect(null);
+    }, 140);
+  };
+
+  const handleToggleInspect = (modelId: string) => {
+    clearHoverTimers();
+    if (inspectedModelId === modelId && isPinnedPopover) {
+      closePopover();
+      return;
+    }
+    syncAnchorRect(modelId);
+    setInspectedModelId(modelId);
+    setIsPinnedPopover(true);
+  };
+
+  const handleListScroll = () => {
+    if (!inspectedModelId) return;
+    if (!isPinnedPopover) {
+      closePopover();
+    } else {
+      syncAnchorRect(inspectedModelId);
+    }
+  };
 
   return (
     <div className="relative inline-flex items-center min-w-0" ref={containerRef}>
@@ -225,55 +321,83 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
         onClick={() => setIsOpen(prev => !prev)}
         aria-expanded={isOpen}
         aria-haspopup="listbox"
-        className="flex items-center gap-2 text-xs font-sans font-medium px-2.5 sm:px-3 py-1.5 rounded-xl bg-stone-100/90 dark:bg-stone-800/80 text-stone-900 dark:text-stone-100 hover:bg-stone-200/70 dark:hover:bg-stone-700/75 border border-stone-200/80 dark:border-stone-700/70 transition-colors cursor-pointer max-w-[165px] xs:max-w-[200px] sm:max-w-[280px] min-h-[36px]"
+        className="flex items-center gap-2 text-[13px] font-sans font-medium px-2.5 sm:px-3 h-9 rounded-[11px] hover:bg-black/[0.045] dark:hover:bg-white/[0.05] text-[#18181A] dark:text-[#F3F3F0] border border-transparent hover:border-[var(--border-hairline)] transition-colors cursor-pointer max-w-[185px] xs:max-w-[225px] sm:max-w-[300px]"
         title="Choose AI model and reasoning effort"
       >
-        <Cpu className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+        <Cpu className="w-4 h-4 text-[#F5B82E] shrink-0" />
         <span className="font-semibold truncate">
           {selectedCatalog?.displayName || selectedModel.split('/')[1] || selectedModel}
         </span>
-        {selectedHealth?.status === 'online' && (
-          <span
-            className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"
-            aria-label="Model tested online"
-          />
-        )}
+        <span
+          className={`w-1.5 h-1.5 rounded-full shrink-0 ${selectedStatus.dotClass} ${
+            selectedStatus.pulse ? 'animate-pulse' : ''
+          }`}
+          aria-label={`Model status: ${selectedStatus.label}`}
+        />
         <ChevronDown
-          className={`w-3.5 h-3.5 text-stone-400 shrink-0 transition-transform duration-150 ${
-            isOpen ? 'rotate-180 text-amber-500' : ''
+          className={`w-3.5 h-3.5 text-[#8A8A84] dark:text-[#777A80] shrink-0 transition-transform duration-150 ${
+            isOpen ? 'rotate-180 text-[#F5B82E]' : ''
           }`}
         />
       </button>
 
       {isOpen && (
         <div
+          ref={dropdownRef}
           role="dialog"
           aria-label="Model selector"
-          className="fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:top-full sm:left-0 sm:mt-2 w-auto sm:w-[440px] max-w-[calc(100vw-24px)] rounded-2xl bm-popover border shadow-2xl z-50 text-xs overflow-hidden flex flex-col max-h-[80dvh]"
+          className="fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:top-full sm:left-0 sm:mt-2 w-auto sm:w-[468px] max-w-[calc(100vw-24px)] rounded-2xl bm-popover border shadow-2xl z-50 text-xs overflow-hidden flex flex-col max-h-[82dvh]"
         >
-          {/* Header */}
-          <div className="px-4 py-3 border-b border-stone-200/75 dark:border-stone-800 flex items-center justify-between gap-2 shrink-0">
-            <div className="min-w-0">
-              <h3 className="font-semibold text-stone-900 dark:text-stone-100 text-xs">
-                Model Catalog
-              </h3>
-              <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
-                {onlineCount > 0
-                  ? `${onlineCount} of ${mergedModels.length} live-tested via NVIDIA NIM`
-                  : `${mergedModels.length} NVIDIA NIM catalog models · ${activeTriggerStatus.text}`}
-              </p>
+          {/* Catalog Header */}
+          <div className="px-4 py-3 border-b border-stone-200/75 dark:border-stone-800 space-y-2 shrink-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="font-semibold text-stone-900 dark:text-stone-100 text-xs">
+                  Model Catalog
+                </h3>
+                <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate tabular-nums">
+                  {mergedModels.length} total · {onlineCount} online
+                </p>
+              </div>
+              {onRecheckModels && (
+                <button
+                  type="button"
+                  onClick={() => onRecheckModels()}
+                  disabled={activeTesting}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800/70 text-[11px] font-medium text-stone-700 dark:text-stone-200 hover:border-amber-400/80 hover:text-amber-700 dark:hover:text-amber-300 transition-colors disabled:opacity-55 cursor-pointer whitespace-nowrap shrink-0"
+                  title="Run live 15s SSE inference probe across all catalog models"
+                >
+                  <RefreshCw className={`w-3 h-3 ${activeTesting ? 'animate-spin' : ''}`} />
+                  <span>
+                    {activeTesting ? 'Testing…' : hasAnyChecked ? 'Retest All' : 'Test All'}
+                  </span>
+                </button>
+              )}
             </div>
-            {onRecheckModels && (
-              <button
-                type="button"
-                onClick={() => onRecheckModels()}
-                disabled={isTestingModels}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 text-[11px] font-medium text-stone-700 dark:text-stone-200 hover:border-amber-400/80 hover:text-amber-700 dark:hover:text-amber-300 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
-                title="Probe live inference endpoints (requires server NVIDIA_API_KEY)"
-              >
-                <RefreshCw className={`w-3 h-3 ${isTestingModels ? 'animate-spin' : ''}`} />
-                <span>{isTestingModels ? 'Testing…' : 'Probe models'}</span>
-              </button>
+
+            {/* Live Diagnostics Progress */}
+            {activeTesting && (
+              <div className="rounded-xl border border-amber-400/35 bg-amber-50/70 dark:bg-amber-950/25 px-3 py-2 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-medium text-stone-800 dark:text-stone-200 tabular-nums">
+                    Tested {testedCount}/{totalCount} · {remainingCount} remaining
+                  </span>
+                  <span className="font-mono text-[10px] text-amber-700 dark:text-amber-300 tabular-nums">
+                    {progressPercent}%
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-stone-200/80 dark:bg-stone-800 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-amber-400 transition-all duration-300"
+                    style={{ width: `${Math.max(4, progressPercent)}%` }}
+                  />
+                </div>
+                {diagnosticsProgress?.currentModel && (
+                  <p className="text-[11px] text-stone-600 dark:text-stone-400 truncate">
+                    Testing: <span className="font-medium">{diagnosticsProgress.currentModel}</span>
+                  </p>
+                )}
+              </div>
             )}
           </div>
 
@@ -286,7 +410,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Search models, publishers, or capabilities…"
+                placeholder="Search by name, model ID, publisher, or capability…"
                 aria-label="Search models"
                 className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-xs text-stone-900 dark:text-stone-100 placeholder-stone-400 outline-none focus:border-amber-400"
               />
@@ -302,22 +426,28 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
               )}
             </div>
 
-            {/* Category Tabs (All / Fast / Balanced / Advanced) */}
+            {/* Tier Filter Tabs */}
             <div className="flex items-center gap-1 p-0.5 rounded-lg bg-stone-200/60 dark:bg-stone-800/80">
-              {(['all', 'fast', 'balanced', 'advanced'] as TierFilter[]).map(t => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setTierFilter(t)}
-                  className={`flex-1 py-1 px-2 rounded-md text-[11px] font-medium capitalize transition-colors cursor-pointer whitespace-nowrap ${
-                    tierFilter === t
-                      ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-2xs font-semibold'
-                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
+              {(['all', 'fast', 'balanced', 'advanced'] as TierFilter[]).map(t => {
+                const tierMeta = t === 'all' ? null : getModelTierStyle(t);
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setTierFilter(t)}
+                    className={`flex-1 py-1 px-2 rounded-md text-[11px] font-medium capitalize transition-colors cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1.5 ${
+                      tierFilter === t
+                        ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-2xs font-semibold'
+                        : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                    }`}
+                  >
+                    {tierMeta && (
+                      <span className={`w-1.5 h-1.5 rounded-full ${tierMeta.dotClass}`} />
+                    )}
+                    <span>{t === 'all' ? 'All' : tierMeta?.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             {/* Capability & Publisher Filters */}
@@ -362,34 +492,24 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
             </div>
           </div>
 
-          {/* Reasoning Effort Control */}
+          {/* Segmented Reasoning Effort Control */}
           {onEffortChange && (
-            <div className="px-3.5 py-2 border-b border-stone-200/70 dark:border-stone-800 flex items-center justify-between gap-2 shrink-0">
-              <span className="text-[11px] font-medium text-stone-600 dark:text-stone-300 flex items-center gap-1.5 whitespace-nowrap">
-                <Sliders className="w-3 h-3 text-amber-500" />
-                <span>Effort</span>
-              </span>
-              <div className="grid grid-cols-4 gap-1 flex-1 max-w-[260px]">
-                {EFFORT_OPTIONS.map(opt => (
-                  <button
-                    key={opt.level}
-                    type="button"
-                    onClick={() => onEffortChange(opt.level)}
-                    className={`py-1 px-1.5 text-[11px] rounded-md font-medium transition-colors capitalize cursor-pointer whitespace-nowrap ${
-                      effort === opt.level
-                        ? 'bg-amber-400 text-stone-950 font-semibold'
-                        : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200/80 dark:hover:bg-stone-700'
-                    }`}
-                  >
-                    {opt.level}
-                  </button>
-                ))}
-              </div>
+            <div className="px-4 py-3 border-b border-[var(--border-hairline)] shrink-0">
+              <EffortSlider
+                value={effort}
+                onChange={onEffortChange}
+                compact={true}
+              />
             </div>
           )}
 
           {/* Model List */}
-          <div className="overflow-y-auto p-2 space-y-1 flex-1 min-h-[160px]" role="listbox">
+          <div
+            onScroll={handleListScroll}
+            className="overflow-y-auto p-2 space-y-1 flex-1 min-h-[160px]"
+            role="listbox"
+            aria-label="Available models"
+          >
             {filteredModels.length === 0 ? (
               <div className="py-8 text-center space-y-2">
                 <p className="text-xs font-medium text-stone-600 dark:text-stone-300">
@@ -411,72 +531,177 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
             ) : (
               filteredModels.map(({ catalog, health }) => {
                 const isSelected = catalog.modelId === selectedModel;
-                const statusInfo = getStatusLabel(health);
-                const metaParts = [
-                  catalog.publisher,
-                  catalog.tier.charAt(0).toUpperCase() + catalog.tier.slice(1),
-                  ...(catalog.contextLabel ? [catalog.contextLabel] : []),
-                  ...catalog.capabilityLabels.slice(0, 2),
-                ];
+                const tierStyle = getModelTierStyle(catalog.tier);
+                const statusInfo = getModelStatusPresentation(health);
+                const isRetrying = Boolean(retryingModelIds[catalog.modelId]);
+                const isInspected = inspectedModelId === catalog.modelId;
 
                 return (
-                  <button
+                  <div
                     key={catalog.modelId}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    onClick={() => {
-                      onSelectModel?.(catalog.modelId);
-                      setIsOpen(false);
+                    ref={el => {
+                      rowRefs.current[catalog.modelId] = el;
                     }}
-                    className={`w-full p-2.5 rounded-xl border text-left transition-colors cursor-pointer flex items-start justify-between gap-3 ${
+                    onMouseEnter={() => handleRowMouseEnter(catalog.modelId)}
+                    onMouseLeave={handleRowMouseLeave}
+                    className={`rounded-xl border transition-colors flex items-stretch gap-2 p-2.5 ${
                       isSelected
                         ? 'bg-amber-400/12 dark:bg-amber-400/10 border-amber-400/80'
+                        : isInspected
+                        ? 'bg-stone-100/90 dark:bg-stone-800/75 border-stone-300/80 dark:border-stone-700'
                         : 'bg-transparent border-transparent hover:bg-stone-100/80 dark:hover:bg-stone-800/60 hover:border-stone-200/70 dark:hover:border-stone-700/60'
                     }`}
                   >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center gap-1.5">
+                    {/* Main Selection Button */}
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onClick={() => {
+                        onSelectModel?.(catalog.modelId);
+                        closePopover();
+                        setIsOpen(false);
+                      }}
+                      className="flex-1 min-w-0 text-left space-y-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-lg"
+                    >
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-semibold text-xs text-stone-900 dark:text-stone-100 truncate">
                           {catalog.displayName}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-medium leading-none ${tierStyle.badgeClass}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${tierStyle.dotClass}`} />
+                          {tierStyle.label}
                         </span>
                         {isSelected && (
                           <Check className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
                         )}
                       </div>
 
-                      <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-snug line-clamp-2">
-                        {catalog.description}
-                      </p>
-
-                      <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-stone-500 dark:text-stone-400">
-                        {metaParts.map((part, idx) => (
-                          <React.Fragment key={`${part}_${idx}`}>
-                            {idx > 0 && <span aria-hidden="true">·</span>}
-                            <span>{part}</span>
-                          </React.Fragment>
-                        ))}
+                      <div className="flex items-center gap-2 flex-wrap text-[11px] text-stone-500 dark:text-stone-400">
+                        <span className="font-medium text-stone-600 dark:text-stone-300">
+                          {catalog.publisher}
+                        </span>
+                        {catalog.contextLabel && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">{catalog.contextLabel}</span>
+                          </>
+                        )}
+                        <span className="inline-flex items-center gap-1.5 text-stone-400 dark:text-stone-500">
+                          {catalog.reasoningSupport && (
+                            <span
+                              title="Reasoning support"
+                              className="inline-flex items-center gap-0.5 text-[10px]"
+                            >
+                              <Sparkles className="w-2.5 h-2.5" />
+                              <span>Reason</span>
+                            </span>
+                          )}
+                          {catalog.inputModalities.includes('image') && (
+                            <span
+                              title="Multimodal image input"
+                              className="inline-flex items-center gap-0.5 text-[10px]"
+                            >
+                              <Eye className="w-2.5 h-2.5" />
+                              <span>Vision</span>
+                            </span>
+                          )}
+                          {catalog.toolCallingSupport && (
+                            <span
+                              title="Tool calling support"
+                              className="inline-flex items-center gap-0.5 text-[10px]"
+                            >
+                              <Wrench className="w-2.5 h-2.5" />
+                              <span>Tools</span>
+                            </span>
+                          )}
+                        </span>
                       </div>
 
-                      <p className="text-[10px] font-mono text-stone-400 dark:text-stone-500 truncate">
-                        {catalog.modelId}
-                      </p>
-                    </div>
+                      {health?.error && statusInfo.status !== 'online' && (
+                        <p className="text-[10px] text-stone-500 dark:text-stone-400 truncate">
+                          {health.error}
+                        </p>
+                      )}
+                    </button>
 
-                    <div className="shrink-0 text-right pt-0.5">
-                      <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium tabular-nums ${statusInfo.tone}`}>
-                        {health?.status === 'online' && (
-                          <span className={`w-1.5 h-1.5 rounded-full ${statusInfo.dot}`} />
-                        )}
-                        <span>{statusInfo.text}</span>
+                    {/* Right Cluster: Status Badge + Retry + Inspect */}
+                    <div className="shrink-0 flex flex-col items-end justify-between gap-1.5">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-medium tabular-nums ${statusInfo.badgeClass}`}
+                        title={statusInfo.detailText}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${statusInfo.dotClass} ${
+                            statusInfo.pulse ? 'animate-pulse' : ''
+                          }`}
+                        />
+                        <span>{statusInfo.compactText}</span>
                       </span>
+
+                      <div className="flex items-center gap-1">
+                        {onRetryModel &&
+                          statusInfo.isRetryable &&
+                          statusInfo.status !== 'unverified' &&
+                          !activeTesting && (
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                onRetryModel(catalog.modelId);
+                              }}
+                              disabled={isRetrying}
+                              aria-label={`Retry probe for ${catalog.displayName}`}
+                              title="Retry model probe"
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-[10px] font-medium text-stone-600 dark:text-stone-300 hover:border-amber-400 hover:text-amber-700 dark:hover:text-amber-300 transition-colors disabled:opacity-50 cursor-pointer"
+                            >
+                              <RefreshCw className={`w-2.5 h-2.5 ${isRetrying ? 'animate-spin' : ''}`} />
+                              <span>Retry</span>
+                            </button>
+                          )}
+
+                        <button
+                          type="button"
+                          onClick={e => {
+                            e.stopPropagation();
+                            handleToggleInspect(catalog.modelId);
+                          }}
+                          aria-label={`Inspect ${catalog.displayName} specifications`}
+                          aria-expanded={isInspected}
+                          title="Model details and diagnostics"
+                          className={`w-6 h-6 rounded-md flex items-center justify-center border transition-colors cursor-pointer ${
+                            isInspected
+                              ? 'border-amber-400/80 bg-amber-400/15 text-amber-700 dark:text-amber-300'
+                              : 'border-stone-200/80 dark:border-stone-700/80 bg-white/70 dark:bg-stone-800/70 text-stone-500 dark:text-stone-400 hover:border-stone-300 dark:hover:border-stone-600 hover:text-stone-800 dark:hover:text-stone-200'
+                          }`}
+                        >
+                          <Info className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  </button>
+                  </div>
                 );
               })
             )}
           </div>
         </div>
+      )}
+
+      {isOpen && inspectedItem && (
+        <ModelInfoPopover
+          item={inspectedItem}
+          anchorRect={anchorRect}
+          dropdownRect={dropdownRect}
+          isPinned={isPinnedPopover}
+          isRetrying={Boolean(retryingModelIds[inspectedItem.catalog.modelId])}
+          isFullScanActive={activeTesting}
+          onMouseEnter={handlePopoverMouseEnter}
+          onMouseLeave={handlePopoverMouseLeave}
+          onClose={closePopover}
+          onRetryModel={onRetryModel}
+        />
       )}
     </div>
   );

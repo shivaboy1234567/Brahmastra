@@ -157,17 +157,17 @@ export const ShowWorkTimeline: React.FC<ShowWorkTimelineProps> = ({
 
   return (
     <div className="w-full mb-3 select-none">
-      <div className="rounded-2xl bm-surface-subtle overflow-hidden transition-colors shadow-2xs">
+      <div className="rounded-2xl bm-surface-subtle border overflow-hidden transition-colors">
         {/* Header Summary Bar */}
         <button
           type="button"
           onClick={() => setIsOpen(prev => !prev)}
-          className="w-full px-3.5 py-2.5 flex items-center justify-between text-left hover:bg-stone-100/60 dark:hover:bg-stone-800/40 transition-colors cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          className="w-full px-3.5 py-2.5 flex items-center justify-between text-left hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors cursor-pointer group"
           aria-expanded={isOpen}
         >
           <div className="flex items-center gap-2.5 min-w-0">
             {isWorking ? (
-              <Loader2 className="w-4 h-4 text-amber-500 animate-spin shrink-0" />
+              <Loader2 className="w-4 h-4 text-[#F5B82E] animate-spin shrink-0" />
             ) : anyFailed ? (
               <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
             ) : (
@@ -177,21 +177,21 @@ export const ShowWorkTimeline: React.FC<ShowWorkTimelineProps> = ({
             )}
 
             <div className="flex items-center gap-1.5 text-xs">
-              <span className="font-semibold text-stone-800 dark:text-stone-200">
+              <span className="font-semibold text-[#18181A] dark:text-[#F3F3F0]">
                 {isWorking
                   ? 'Working…'
                   : anyFailed
                   ? 'Work completed with warnings'
                   : 'Work completed'}
               </span>
-              <span className="text-stone-400 dark:text-stone-500">·</span>
-              <span className="text-stone-500 dark:text-stone-400 tabular-nums text-[11px]">
+              <span className="text-[#8A8A84] dark:text-[#777A80]">·</span>
+              <span className="text-[#5C5C57] dark:text-[#A4A4A0] tabular-nums text-[11px]">
                 {isWorking ? formatSeconds(elapsedSeconds) : completedDuration.formatted}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-stone-400 group-hover:text-stone-700 dark:group-hover:text-stone-200 transition-colors">
+          <div className="flex items-center gap-2 text-[#8A8A84] dark:text-[#777A80] group-hover:text-[#18181A] dark:group-hover:text-[#F3F3F0] transition-colors">
             <span className="text-[11px] hidden sm:inline tabular-nums">
               {isOpen ? 'Hide steps' : `${activities.length} steps`}
             </span>
@@ -201,9 +201,9 @@ export const ShowWorkTimeline: React.FC<ShowWorkTimelineProps> = ({
 
         {/* Collapsible Chronological Timeline */}
         {isOpen && (
-          <div className="px-3.5 pb-3 pt-1.5 border-t border-stone-200/60 dark:border-stone-800/60">
+          <div className="px-3.5 pb-3 pt-1.5 border-t border-[var(--border-hairline)]">
             <div className="relative pl-4 space-y-3 my-1.5">
-              <div className="absolute left-[7px] top-1.5 bottom-1.5 w-px bg-stone-200 dark:bg-stone-800" />
+              <div className="absolute left-[7px] top-1.5 bottom-1.5 w-px bg-[var(--border-hairline)]" />
 
               {activities.map((item, index) => {
                 const isItemRunning = item.status === 'running';
@@ -217,19 +217,19 @@ export const ShowWorkTimeline: React.FC<ShowWorkTimelineProps> = ({
                     {/* Node Indicator */}
                     <div className="absolute -left-[16px] top-0.5">
                       {isItemCompleted ? (
-                        <div className="w-3.5 h-3.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-500/60 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+                        <div className="w-3.5 h-3.5 rounded-full bg-emerald-500/15 border border-emerald-500/60 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
                           <Check className="w-2 h-2 stroke-[3]" />
                         </div>
                       ) : isItemRunning ? (
-                        <div className="w-3.5 h-3.5 rounded-full bg-amber-400/15 border border-amber-500/70 flex items-center justify-center">
-                          <Loader2 className="w-2.5 h-2.5 text-amber-500 animate-spin" />
+                        <div className="w-3.5 h-3.5 rounded-full bg-[#F5B82E]/15 border border-[#F5B82E]/70 flex items-center justify-center">
+                          <Loader2 className="w-2.5 h-2.5 text-[#F5B82E] animate-spin" />
                         </div>
                       ) : isItemFailed ? (
-                        <div className="w-3.5 h-3.5 rounded-full bg-rose-50 dark:bg-rose-950/60 border border-rose-500 flex items-center justify-center text-rose-500">
+                        <div className="w-3.5 h-3.5 rounded-full bg-rose-500/15 border border-rose-500 flex items-center justify-center text-rose-500">
                           <X className="w-2.5 h-2.5 stroke-[2.5]" />
                         </div>
                       ) : (
-                        <div className="w-3.5 h-3.5 rounded-full bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700" />
+                        <div className="w-3.5 h-3.5 rounded-full bm-card border" />
                       )}
                     </div>
 
@@ -240,27 +240,27 @@ export const ShowWorkTimeline: React.FC<ShowWorkTimelineProps> = ({
                           <span
                             className={`font-medium ${
                               isItemRunning
-                                ? 'text-amber-600 dark:text-amber-400'
+                                ? 'text-[#8F5E00] dark:text-[#F5B82E]'
                                 : isItemFailed
                                 ? 'text-rose-600 dark:text-rose-400'
                                 : isItemCompleted
-                                ? 'text-stone-800 dark:text-stone-200'
-                                : 'text-stone-400 dark:text-stone-500'
+                                ? 'text-[#18181A] dark:text-[#F3F3F0]'
+                                : 'text-[#8A8A84] dark:text-[#777A80]'
                             }`}
                           >
                             {item.title}
                           </span>
 
                           {item.detail && (
-                            <span className="text-[11px] text-stone-400 dark:text-stone-500">
+                            <span className="text-[11px] text-[#8A8A84] dark:text-[#777A80]">
                               — {item.detail}
                             </span>
                           )}
                         </div>
 
-                        <div className="shrink-0 text-[11px] tabular-nums text-stone-400">
+                        <div className="shrink-0 text-[11px] tabular-nums text-[#8A8A84] dark:text-[#777A80]">
                           {isItemRunning ? (
-                            <span className="text-amber-600 dark:text-amber-400 font-medium">
+                            <span className="text-[#8F5E00] dark:text-[#F5B82E] font-medium">
                               running
                             </span>
                           ) : typeof item.durationMs === 'number' && item.durationMs > 0 ? (

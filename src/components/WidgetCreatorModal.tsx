@@ -20,11 +20,17 @@ import {
 } from 'lucide-react';
 import { InteractiveWidget } from './InteractiveWidget.tsx';
 import type { WidgetCategory, WidgetType } from '../lib/widgets/types.ts';
+import { convertWidgetTemplateToToolDocument } from '../lib/builder/catalog.ts';
+import type { ToolDocument } from '../lib/builder/types.ts';
+import { ToolBuilderModal } from './builder/ToolBuilderModal.tsx';
 
 interface WidgetCreatorModalProps {
   isOpen: boolean;
   onClose: () => void;
   onInsertPrompt: (promptText: string) => void;
+  userId?: string;
+  selectedModel?: string;
+  defaultStudioMode?: 'builder' | 'gallery';
 }
 
 interface StudioTemplate {
@@ -389,7 +395,12 @@ export const WidgetCreatorModal: React.FC<WidgetCreatorModalProps> = ({
   isOpen,
   onClose,
   onInsertPrompt,
+  userId = 'guest',
+  selectedModel,
+  defaultStudioMode = 'builder',
 }) => {
+  const [studioMode, setStudioMode] = useState<'builder' | 'gallery'>(defaultStudioMode);
+  const [builderSeedTool, setBuilderSeedTool] = useState<ToolDocument | null>(null);
   const [selectedId, setSelectedId] = useState<WidgetType>('checklist');
   const [categoryFilter, setCategoryFilter] = useState<'all' | WidgetCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -413,12 +424,40 @@ export const WidgetCreatorModal: React.FC<WidgetCreatorModalProps> = ({
 
   if (!isOpen) return null;
 
+  if (studioMode === 'builder') {
+    return (
+      <ToolBuilderModal
+        isOpen={isOpen}
+        onClose={() => {
+          setBuilderSeedTool(null);
+          onClose();
+        }}
+        userId={userId}
+        selectedModel={selectedModel}
+        initialTool={builderSeedTool}
+        onSendToChat={text => onInsertPrompt(text)}
+        onOpenQuickWidgets={() => setStudioMode('gallery')}
+      />
+    );
+  }
+
   const activeTemplate =
     TEMPLATES.find(t => t.id === selectedId) || filteredTemplates[0] || TEMPLATES[0];
 
   const handleSelectTemplate = (tpl: StudioTemplate) => {
     setSelectedId(tpl.id);
     setPromptInput(tpl.defaultPrompt);
+  };
+
+  const handleCustomizeInBuilder = (tpl: StudioTemplate) => {
+    const converted = convertWidgetTemplateToToolDocument(
+      tpl.sampleWidget,
+      userId,
+      tpl.name,
+      tpl.description
+    );
+    setBuilderSeedTool(converted);
+    setStudioMode('builder');
   };
 
   const handleGenerateInChat = (e: React.FormEvent) => {
@@ -441,21 +480,34 @@ export const WidgetCreatorModal: React.FC<WidgetCreatorModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
-                Brahmāstra Widget Studio
+                Brahmāstra Widget Studio · 13 Quick Widgets
               </h2>
               <p className="text-xs text-stone-500 dark:text-stone-400 truncate">
-                Explore 13 interactive mini-apps, test live previews, and launch tailored widgets in chat
+                Preview 13 interactive mini-apps, customize them in the Visual Tool Builder, or send to chat
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-            aria-label="Close Widget Studio"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setBuilderSeedTool(null);
+                setStudioMode('builder');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-semibold cursor-pointer shadow-2xs"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Visual Tool Builder</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              aria-label="Close Widget Studio"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Category Filter Tabs & Search */}
@@ -611,21 +663,31 @@ export const WidgetCreatorModal: React.FC<WidgetCreatorModalProps> = ({
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={onClose}
-                  className="px-3 py-1.5 rounded-xl border border-stone-200 dark:border-stone-700 text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                  onClick={() => handleCustomizeInBuilder(activeTemplate)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-400/70 bg-amber-400/15 hover:bg-amber-400/25 text-amber-900 dark:text-amber-300 text-xs font-semibold cursor-pointer"
                 >
-                  Cancel
+                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                  <span>Customize in Tool Builder</span>
                 </button>
-                <button
-                  type="submit"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-semibold cursor-pointer shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>Generate in Chat</span>
-                </button>
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-3 py-1.5 rounded-xl border border-stone-200 dark:border-stone-700 text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-semibold cursor-pointer shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Generate in Chat</span>
+                  </button>
+                </div>
               </div>
             </form>
           </div>

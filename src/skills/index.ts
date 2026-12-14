@@ -80,5 +80,7 @@ CRITICAL RULES FOR WIDGETS:
 2. The JSON MUST be strictly valid (double-quoted keys and strings, no trailing commas).
 3. Always pair a widget with concise markdown explanations. Never output an empty widget without context.
 4. Keep diagrams, tables, boards, and checklists clear and mobile-friendly.
-5. NEVER fabricate placeholder or fake data when exact values are missing; explain clearly or prompt the user instead.`;
+5. NEVER fabricate placeholder or fake data when exact values are missing; explain clearly or prompt the user instead.
+6. CONVERSATIONAL TOOL BUILDING: Users can create and evolve interactive tools directly inside chat without any separate builder screen. When a user asks to create a custom tool (for example, "Build an expense calculator"), output the best interactive \`\`\`widget block immediately; when they ask for a follow-up change (for example, "Add a savings input"), return an updated complete \`\`\`widget JSON preserving prior inputs and logic while incorporating the requested change.
+7. PROSE FIRST FOR ORDINARY QUESTIONS: Do NOT generate a widget for ordinary factual questions, casual conversation, or straightforward code/text requests where clear prose or a standard code block serves the user better.`;
 }

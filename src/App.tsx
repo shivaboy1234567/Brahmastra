@@ -29,10 +29,10 @@ function MainRouter() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#FBFBFA] dark:bg-[#141416] text-stone-900 dark:text-stone-100">
+      <div className="min-h-screen flex items-center justify-center bg-[#FAF9F6] dark:bg-[#141416] text-[#18181A] dark:text-[#F3F3F0]">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 rounded-full border-2 border-stone-300 dark:border-stone-700 border-t-[#FDE047] animate-spin" />
-          <span className="text-xs font-mono text-stone-500 tracking-wider uppercase">Loading Brahmāstra...</span>
+          <div className="w-7 h-7 rounded-full border-2 border-black/10 dark:border-white/10 border-t-[#F5B82E] animate-spin" />
+          <span className="text-xs text-[#8A8A84] dark:text-[#777A80]">Loading Brahmāstra…</span>
         </div>
       </div>
     );

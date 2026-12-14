@@ -1,7 +1,7 @@
 # BRAHMĀSTRA — Project Architecture & Development Diary (`BRAHMASTRA_DIARY.md`)
 
 > **Permanent Project Memory & Engineering Reference**
-> **Last Updated:** 2026-12-09
+> **Last Updated:** 2026-12-14
 > **Status:** Active Reference — Verified directly against repository source files.
 
 ---
@@ -72,6 +72,7 @@ Whenever modifying, debugging, or extending Brahmāstra, follow this workflow st
 │   │   ├── svgSanitizer.ts          # Allowlist lexical XML/SVG sanitizer
 │   │   ├── models/
 │   │   │   └── catalog.ts           # Curated 12-model NIM catalog, publishers, tiers & effort params
+│   │   ├── builder/                 # Widget Studio 2.0 schema, 28-component catalog, runtime engine, AI prompt & persistence
 │   │   └── widgets/                 # Typed widget contracts, validator, registry, persistence & helpers
 │   ├── types/
 │   │   └── chat.ts                  # Shared TypeScript models & EFFORT_OPTIONS
@@ -96,18 +97,21 @@ Whenever modifying, debugging, or extending Brahmāstra, follow this workflow st
 │   │   └── chart_visuals.ts         # type: "chart" skill spec
 │   └── components/
 │       ├── LandingPage.tsx          # Public unauthenticated marketing/sign-in page + API setup modal
-│       ├── ChatWorkspace.tsx        # Main authenticated layout, SSE stream client, health polling & state hub
-│       ├── Navbar.tsx               # Top bar, ModelSelector host, Show Work / theme / new chat
-│       ├── ModelSelector.tsx        # Searchable, filterable model catalog popover + diagnostics trigger
-│       ├── Sidebar.tsx              # Collapsible history rail, search, pinned Library, inline rename, profile menu
-│       ├── ChatComposer.tsx         # Auto-resizing input, effort picker, web search toggle, mobile '+' sheet, voice, file chips
-│       ├── MessageItem.tsx          # User/assistant renderer, <think>/<thought> parser, Show Work, markdown & widget mount
+│       ├── ChatWorkspace.tsx        # Main authenticated layout, SSE stream client, health polling & centered empty chat
+│       ├── BrandMark.tsx            # Geometric inline SVG Brahmāstra emblem
+│       ├── EffortSlider.tsx         # 4-stop segmented capsule track slider (Low/Balanced/High/Max)
+│       ├── Navbar.tsx               # Minimal 56px top bar, ModelSelector host, conditional Show Work / Share, theme, profile
+│       ├── ModelSelector.tsx        # Searchable, filterable model catalog popover + EffortSlider + diagnostics trigger
+│       ├── Sidebar.tsx              # ~250px collapsible history rail, Search, Pinned library, date groups, bottom profile settings
+│       ├── ChatComposer.tsx         # 800px rounded composer, attach, web search, EffortSlider popover, voice & send/stop
+│       ├── MessageItem.tsx          # 800px user/assistant stream renderer, <think> parser, Show Work, markdown & inline widgets
 │       ├── ShowWorkTimeline.tsx     # Collapsible live backend step timeline & stopwatch
 │       ├── InteractiveWidget.tsx    # Error boundary, registry dispatch & fallback card for all 13 widgets
-│       ├── WidgetCreatorModal.tsx   # Widget Studio modal with 13 template previews & prompt insertion
+│       ├── WidgetCreatorModal.tsx   # Preserved internal module (removed from primary navigation/composer surfaces)
+│       ├── builder/                 # Preserved Visual Tool Builder modules
 │       └── widgets/                 # Shared WidgetShell + 13 modular interactive widget components
 └── tests/
-    └── smoke.test.ts                # 36 automated unit/integration/static tests across 9 suites
+    └── smoke.test.ts                # Automated unit/integration/static tests across chat, models, widgets & builder
 ```
 
 ---
@@ -262,20 +266,22 @@ flowchart TB
 ---
 
 ### 3.5 Model Catalog, Health Diagnostics & Smart Fallback
-- **Files:** `src/lib/models/catalog.ts`, `src/server/modelTester.ts`, `server.ts` (`/api/health`, `/api/models/health`, `/api/models/test`), `src/components/Navbar.tsx`, `src/components/ModelSelector.tsx`, `src/components/ChatWorkspace.tsx`
+- **Files:** `src/lib/models/catalog.ts`, `src/lib/models/presentation.ts`, `src/server/modelTester.ts`, `server.ts` (`/api/health`, `/api/models/health`, `/api/models/test`, `/api/models/probe`), `src/components/Navbar.tsx`, `src/components/ModelSelector.tsx`, `src/components/ModelInfoPopover.tsx`, `src/components/ChatWorkspace.tsx`
 - **Curated Model Catalog (`MODEL_CATALOG` / `TARGET_MODELS`):**
   - Exactly **12 live-catalog-verified models** with accurate publisher attribution (`NVIDIA`, `MiniMax`, `Z.ai`, `Moonshot AI`, `Mistral AI`, `Poolside`, `Google`):
     - **Default:** `nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA · Fast · 1M ctx)
     - **NVIDIA:** `nvidia/nemotron-3.5-super-vl-120b-a12b` (Multimodal · 1M ctx), `nvidia/nemotron-3-ultra-550b-a55b` (1M ctx), `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (Multimodal/Reasoning), `nvidia/nemotron-3.5-bolt-e4b` (Fast/Tools)
     - **Partner Publishers on NIM:** `minimaxai/minimax-m3.1-flash` (MiniMax), `z-ai/glm-5.3-flash` (Z.ai), `moonshotai/kimi-k3.1-pro` (Moonshot AI), `mistralai/mistral-large-4-1t-a52b` (Mistral AI), `poolside/laguna-xs-2.1` (Poolside), `google/gemma-3-12b-it` (Google), `google/gemma-3-4b-it` (Google)
   - **Model-Aware Parameters (`getEffectiveRequestParams`):** Computes bounded `temperature`, `max_tokens`, and optional `top_p` per model and effort level (`low`, `mid`, `high`, `max`).
-- **Probe Mechanics (`probeSingleModel` & `testAllModels`):**
-  - Cold-start status is strictly `'unverified'` until checked (`syncCatalogAvailabilityFromEndpoint` verifies `/v1/models` presence via `catalogVerified`, while `probeSingleModel` sends a dry `POST /chat/completions` probe with `max_tokens: 2`, `stream: true`, `timeoutMs = 5000`).
-  - Classifies status codes accurately: `200 → online`, `400 → offline`, `401 → unauthorized`, `403 → forbidden`, `404 → not_found`, `410 → retired`, `429 → rate_limited` (parses `Retry-After`), `>=500 → server_error`, abort → `timeout`, network error → `offline`.
-  - `testAllModels` runs a **worker pool of concurrency 3** with **50ms pacing** per probe and **single-flight deduplication** (`activeDiagnosticsPromise`).
-- **Client Integration (`ChatWorkspace.tsx` + `ModelSelector.tsx`):**
-  - `ModelSelector.tsx` provides instant search, publisher/tier/multimodal filters, capability/context chips, and live diagnostic status badges.
-  - User-triggered `"Test all"` calls `POST /api/models/test`, then polls `GET /api/models/health` every 2s up to 45 times until `data.isTesting === false`.
+- **Probe Mechanics (`probeSingleModel`, `testAllModels`, `retrySingleModel`):**
+  - Cold-start status is strictly `'unverified'` until checked (`syncCatalogAvailabilityFromEndpoint` verifies `/v1/models` presence via `catalogVerified` with a 3500ms timeout, while inference probes use `MODEL_PROBE_TIMEOUT_MS = 15000`).
+  - `probeSingleModel` sends a dry `POST /chat/completions` probe (`max_tokens: 2`, `stream: true`) and waits for the first non-empty SSE `data:` event (or non-empty JSON payload) under the unified 15s AbortController deadline before recording `'online'` and time-to-first-event latency, canceling the stream reader safely afterward.
+  - Classifies status codes accurately: `200 + event → online`, `400 → offline`, `401 → unauthorized`, `403 → forbidden`, `404 → not_found`, `410 → retired`, `429 → rate_limited` (parses numeric or HTTP-date `Retry-After`), `>=500 → server_error`, abort → `timeout`, network/empty stream → `offline`.
+  - `testAllModels` runs a **worker pool of concurrency 3** with **50ms pacing** per probe and **single-flight deduplication** (`activeDiagnosticsPromise`). `retrySingleModel` (`POST /api/models/probe`) re-probes a single catalog model without disrupting sibling statuses.
+- **Client Integration (`ChatWorkspace.tsx`, `ModelSelector.tsx`, `ModelInfoPopover.tsx`):**
+  - `ModelSelector.tsx` separates tier badges (`fast` blue, `balanced` violet, `advanced` amber) from live availability status (`online` green, `checking` pulsing amber, `rate_limited`/`server_error` orange, `timeout` amber, `offline`/`retired`/`unauthorized` red, `unverified` neutral grey) via `src/lib/models/presentation.ts`.
+  - Provides instant search (name, ID, publisher, capability), publisher/tier/capability filters, live diagnostics progress (`tested/total`, `remaining`, `currentModel`), inline single-model `Retry` actions, and a viewport-clamped portal `ModelInfoPopover` (hover preview on desktop, dedicated info toggle for touch/keyboard, copyable ID, exact catalog specs, and Escape dismissal).
+  - User-triggered `"Test All"` / `"Retest All"` calls `POST /api/models/test`, then polls `GET /api/models/health` every 1.2s (up to 120 polls) until `data.isTesting === false`.
   - **Smart Fallback:** `ChatWorkspace` only auto-switches `selectedModel` to the fastest `online` model if the current model's health status is in `['retired', 'not_found', 'offline']`. Temporary states (`rate_limited`, `timeout`, `server_error`, `unauthorized`) do **not** hijack selection.
   - Selected model persists in `localStorage` under `brahmastra_last_model`.
 
@@ -618,3 +624,50 @@ Verified directly in `/app/applet`:
      - Audited candidate models directly against `https://integrate.api.nvidia.com/v1/models` and curated 12 verified models (`DEFAULT_MODEL_ID = 'nvidia/nemotron-3.5-lightning-30b-a3b'`, `nvidia/nemotron-3.5-super-vl-120b-a12b`, `nvidia/nemotron-3-ultra-550b-a55b`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `nvidia/nemotron-3.5-bolt-e4b`, `minimaxai/minimax-m3.1-flash`, `z-ai/glm-5.3-flash`, `moonshotai/kimi-k3.1-pro`, `mistralai/mistral-large-4-1t-a52b`, `poolside/laguna-xs-2.1`, `google/gemma-3-12b-it`, `google/gemma-3-4b-it`).
      - Replaced fake initial `'online'` / `'checking'` states with honest `'unverified'` cold-start status, added non-blocking `GET /v1/models` `catalogVerified` sync, and wired `getEffectiveRequestParams(model, effort)` into `/api/chat`.
 - **Verification Snapshot:** Verified model catalog against live `GET https://integrate.api.nvidia.com/v1/models`; live `/chat/completions` streaming inference requires `NVIDIA_API_KEY` at runtime. Updated `tests/smoke.test.ts`, `README.md`, and `.env.example`.
+
+### 2026-12-14 — Widget Studio 2.0: Visual Tool Builder
+- **Summary of Changes:**
+  1. **Typed Tool Architecture & Deterministic Runtime Engine (`src/lib/builder/*`):**
+     - Defined versioned `ToolDocument` (`schemaVersion: '1'`), 28 component types across 5 categories (`basic`, `inputs`, `actions`, `data`, `widgets`), bindings, visibility conditions, and actions in `types.ts`.
+     - Built 28-item component catalog, 3 functional starter templates (`tpl_pricing_calculator`, `tpl_launch_gate`, `tpl_monthly_budget`), and `convertWidgetTemplateToToolDocument` (converting all 13 existing widget templates into editable builder tools) in `catalog.ts`.
+     - Implemented bounded validation (`MAX_COMPONENTS = 60`, `MAX_TOOL_BYTES = 220 KB`), safe image URL validation, `safeFormula.ts` verification, and sensitive-field default exclusion in `validator.ts`.
+     - Implemented 3-pass reactive runtime evaluation (`evaluateToolRuntime`: chained `stat_card` formulas, checkbox-driven/formula `progress`, dynamic `chartData[].valueBinding` formulas, conditional visibility) and action execution (`executeToolAction`: `reset_all`, `set_value`, `increment`, `toggle_bool`, `submit_tool`, `send_to_chat`) in `engine.ts`.
+  2. **Firestore Persistence, Hardened Rules & AI Endpoint (`src/lib/builder/persistence.ts`, `firebase-blueprint.json`, `firestore.rules`, `src/lib/builder/aiPrompt.ts`, `server.ts`):**
+     - Added `/users/{userId}/tools/{toolId}` to `firebase-blueprint.json` and Eight-Pillar security rules to `firestore.rules` (owner scoping, strict `hasAll`/`hasOnly`, immutable `ownerId`/`createdAt`, `request.time` timestamp enforcement, list ownership filter, bounded array sizes) and deployed via `DeployRules`.
+     - Added owner-scoped local draft recovery (`saveToolDraft`, `loadToolDraft`, `clearToolDraft`) and Firestore CRUD (`listUserTools`, `saveUserTool`, `duplicateUserTool`, `renameUserTool`, `deleteUserTool`).
+     - Added `POST /api/tools/generate` in `server.ts` (auth-gated via `requireFirebaseAuth` + rate-limited) validating AI-generated or targeted-modified tools via `resolveAiToolResponse`.
+  3. **Three-Panel Visual Tool Studio & Chat Integration (`src/components/builder/*`, `WidgetCreatorModal.tsx`, `Sidebar.tsx`, `ChatWorkspace.tsx`):**
+     - Built `ToolBuilderModal`, `ComponentLibraryPanel` (drag-and-drop + `+ Add`), `CanvasPanel` (Desktop/Mobile preview, reorder, duplicate, delete, width resize, conditional preview badges), `CanvasComponentRenderer`, `PropertiesInspectorPanel` (`Properties`, `Data & Logic`, `Style`), `AiToolAssistantBar`, and `SavedToolsDrawer`.
+     - Integrated Studio access from `Sidebar`, `ChatWorkspace` empty state, `ChatComposer`, and `WidgetCreatorModal` (preserving all 13 Quick Widget templates with one-click **Customize in Tool Builder**).
+- **Verification:** Added Widget Studio 2.0 test suite in `tests/smoke.test.ts` and ran lint, tests, and build verification.
+
+### 2026-12-14 — Model Diagnostics & Model Selector 2.0
+- **Summary of Changes:**
+  1. **Extended 15s SSE Probe & Single-Model Retry (`src/server/modelTester.ts`, `server.ts`):**
+     - Introduced centralized `MODEL_PROBE_TIMEOUT_MS = 15000` across `probeSingleModel`, `testAllModels`, and `performLightweightStartupCheck`, preserving the separate `3500ms` `/v1/models` `syncCatalogAvailabilityFromEndpoint` lookup.
+     - Updated `probeSingleModel` to await the first non-empty SSE `data:` event (or non-empty JSON body) under the unified timeout before reporting `'online'` and measuring time-to-first-event latency, canceling stream readers cleanly and classifying hung streams as `'timeout'` (distinct from `'offline'`).
+     - Added `retrySingleModel` and protected, rate-limited `POST /api/models/probe` (`15 req/min`) for individual model retries without resetting sibling diagnostics.
+  2. **Diagnostics Progress Polling & Presentation Helpers (`src/lib/models/presentation.ts`, `src/components/ChatWorkspace.tsx`, `src/components/Navbar.tsx`):**
+     - Created pure `presentation.ts` helpers separating semantic tier palettes (`fast` blue, `balanced` violet, `advanced` amber) from live availability status colors, formatting `lastChecked` timestamps, sorting online models stably, and mapping verified catalog + diagnostic fields for inspection.
+     - Wired `diagnosticsProgress` and `handleRetrySingleModel` through `ChatWorkspace` and `Navbar` into `ModelSelector`, extending polling ceiling (`120 * 1200ms = 144s`) for 15s probe runs.
+  3. **Model Selector 2.0 & Floating Info Popover (`src/components/ModelSelector.tsx`, `src/components/ModelInfoPopover.tsx`):**
+     - Redesigned `ModelSelector` with live progress tracking (`Tested X/Y · Z remaining · Testing: <model>`), semantic tier & availability status badges, inline `Retry` buttons for failed/timed-out rows, and dedicated accessible Info inspection triggers.
+     - Built portaled, viewport-clamped `ModelInfoPopover` (hover preview on desktop, click-pinned & bottom-sheet fallback on mobile/touch, Escape closes popover first, one-click Copy ID, exact catalog specifications, live diagnostics, and single-model retry).
+- **Verification:** Added Model Diagnostics & Model Selector 2.0 tests in `tests/smoke.test.ts` and verified lint, test suite, and build.
+
+### 2026-12-14 — Complete Chat Experience Redesign & Segmented Effort Selector
+- **Summary of Changes:**
+  1. **Design Tokens & Typography (`src/index.css`, `index.html`, `src/App.tsx`, `src/components/LandingPage.tsx`, `src/components/BrandMark.tsx`):**
+     - Replaced legacy surface tones with a restrained warm-dark / warm-paper design palette (Dark `#141416` canvas, `#191A1D` sidebar, `#1D1F22` primary cards/composer, `#24262A` elevated surfaces, `#F3F3F0`/`#A4A4A0`/`#777A80` typography; Light `#FAF9F6` canvas, `#F2F1EC` sidebar, `#FFFFFF` primary surface, `#F6F5F0` elevated surfaces, `#18181A`/`#5C5C57`/`#8A8A84` typography; warm gold accent `#F5B82E` + `rgba(255,255,255,0.08)` / `rgba(24,24,26,0.08)` hairline borders).
+     - Created geometric `BrandMark.tsx` and synced `index.html`, `App.tsx`, and `LandingPage.tsx` seamlessly.
+  2. **Segmented Effort Slider (`src/components/EffortSlider.tsx`, `src/components/ModelSelector.tsx`, `src/components/ChatComposer.tsx`):**
+     - Built a 4-stop horizontal capsule track slider (`Low`, `Balanced`, `High`, `Max`) featuring `#F5B82E` active segment fill, subtle stop dots, elevated circular thumb, pointer drag scrubbing, direct stop label clicks, and accessible `role="slider"` keyboard navigation.
+     - Integrated `EffortSlider` inside both the composer Effort popover and compactly inside `ModelSelector`.
+  3. **Chat-First Navigation & Calm Empty State (`src/components/Sidebar.tsx`, `src/components/Navbar.tsx`, `src/components/ChatComposer.tsx`, `src/components/ChatWorkspace.tsx`):**
+     - Decluttered `Sidebar` (`md:w-[250px]` / `md:w-[58px]`, `New chat`, `Search chats`, `Pinned library`, grouped `Pinned` / `Today` / `Previous 7 days` / `Older` history, bottom profile settings) and removed `Tool Builder` navigation links.
+     - Quiet `56px` `Navbar` keeps sidebar toggle + `ModelSelector` on the left, conditional `Show Work` and `Share` (only when `hasActiveConversation`), theme switch, and interactive profile dropdown on the right — removing duplicate `New Chat`.
+     - Rebuilt the empty chat screen around `BrandMark`, `"What can I help with?"`, a single concise line, and the `max-w-[800px]`, `rounded-[22px]` composer (`Attach`, `Search`, `Effort`, `Voice`, `Send`/`Stop`), removing all 6 starter cards, `Widgets` button, `Widget Studio` button, and repeated model subtitle.
+  4. **Conversation Stream, Interactive Documents & Conversational Tool Prompts (`src/components/MessageItem.tsx`, `src/components/ShowWorkTimeline.tsx`, `src/components/widgets/WidgetShell.tsx`, `src/skills/index.ts`):**
+     - Widened thread measure to `max-w-[800px]` with unboxed `15.5px`/`1.7` assistant prose, hairline tables, dark `#191A1D` code blocks, and document-like interactive widget containers (`WidgetShell.tsx`).
+     - Added conversational widget creation/iteration and prose-first restraint rules in `compileSkillsSystemPrompt()`.
+- **Verification:** Updated `tests/smoke.test.ts` with Complete Chat Experience Redesign & Effort Slider checks and verified `npm run lint`, `npm test`, and `npm run build`.
