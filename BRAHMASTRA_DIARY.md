@@ -1,7 +1,7 @@
 # BRAHMĀSTRA — Project Architecture & Development Diary (`BRAHMASTRA_DIARY.md`)
 
 > **Permanent Project Memory & Engineering Reference**
-> **Last Updated:** 2026-12-14
+> **Last Updated:** 2026-12-15
 > **Status:** Active Reference — Verified directly against repository source files.
 
 ---
@@ -66,25 +66,27 @@ Whenever modifying, debugging, or extending Brahmāstra, follow this workflow st
 │   │   └── AuthContext.tsx          # Firebase onAuthStateChanged subscription & login/logout context
 │   ├── lib/
 │   │   ├── firebase.ts              # Firebase app/auth/Firestore init & error wrapper
-│   │   ├── chatStorage.ts           # Dual localStorage + Firestore persistence & title generation
-│   │   ├── fileUpload.ts            # UTF-8 upload validation & structural inspection
+│   │   ├── chatStorage.ts           # Dual localStorage + Firestore persistence & attachment compaction
+│   │   ├── fileUpload.ts            # File Expert client/server validation, magic bytes, CSV stats, line numbers & chunk retrieval
+│   │   ├── fileArtifacts.ts         # Safe downloadable ```file artifact validator, filename sanitizer & collision protection
 │   │   ├── safeFormula.ts           # Recursive-descent math expression evaluator (no eval/Function)
 │   │   ├── svgSanitizer.ts          # Allowlist lexical XML/SVG sanitizer
 │   │   ├── models/
-│   │   │   └── catalog.ts           # Curated 12-model NIM catalog, publishers, tiers & effort params
+│   │   │   └── catalog.ts           # Curated 9-model NIM catalog, publishers, tiers & effort params
 │   │   ├── builder/                 # Widget Studio 2.0 schema, 28-component catalog, runtime engine, AI prompt & persistence
 │   │   └── widgets/                 # Typed widget contracts, validator, registry, persistence & helpers
 │   ├── types/
 │   │   └── chat.ts                  # Shared TypeScript models & EFFORT_OPTIONS
 │   ├── assistant/
-│   │   ├── capabilities.ts          # Unified 8-capability router
-│   │   └── context.ts               # Smart context compression & anchor preservation
+│   │   ├── capabilities.ts          # Unified 8-capability router (incl. File Expert Directive)
+│   │   └── context.ts               # Smart context compression, anchor preservation & multi-turn file retention
 │   ├── server/
 │   │   ├── auth.ts                  # Firebase ID token verification middleware
 │   │   ├── rateLimit.ts             # Sliding-window rate limiter
 │   │   ├── tools.ts                 # Bounded tool registry (web_search, safe_calculator, inspect_uploaded_files)
-│   │   ├── modelTester.ts           # 12-model NIM health cache, /v1/models sync, dry probe & diagnostics
-│   │   └── search.ts                # Search trigger heuristic, query extractor, DuckDuckGo + Wikipedia scraper
+│   │   ├── fileExpert.ts            # Secure server-side PDF/DOCX/XLSX/PPTX parsers & ZIP-bomb guards
+│   │   ├── modelTester.ts           # 9-model NIM health cache, /v1/models sync, dry probe & diagnostics
+│   │   └── search.ts                # Search trigger heuristic & Tavily Web Search client
 │   ├── skills/
 │   │   ├── types.ts                 # SkillManifest & SkillDefinition interfaces
 │   │   ├── index.ts                 # Registry (ALL_SKILLS), getSkillsCatalog(), compileSkillsSystemPrompt()
@@ -103,15 +105,16 @@ Whenever modifying, debugging, or extending Brahmāstra, follow this workflow st
 │       ├── Navbar.tsx               # Minimal 56px top bar, ModelSelector host, conditional Show Work / Share, theme, profile
 │       ├── ModelSelector.tsx        # Searchable, filterable model catalog popover + EffortSlider + diagnostics trigger
 │       ├── Sidebar.tsx              # ~250px collapsible history rail, Search, Pinned library, date groups, bottom profile settings
-│       ├── ChatComposer.tsx         # 800px rounded composer, attach, web search, EffortSlider popover, voice & send/stop
-│       ├── MessageItem.tsx          # 800px user/assistant stream renderer, <think> parser, Show Work, markdown & inline widgets
+│       ├── ChatComposer.tsx         # 800px rounded composer, drag-and-drop & picker upload, web search, EffortSlider, voice & send/stop
+│       ├── MessageItem.tsx          # 800px user/assistant stream renderer, <think> parser, Show Work, markdown, widgets & file artifacts
+│       ├── FileArtifactCard.tsx     # Validated downloadable ```file artifact card with safe plain-text preview & download
 │       ├── ShowWorkTimeline.tsx     # Collapsible live backend step timeline & stopwatch
 │       ├── InteractiveWidget.tsx    # Error boundary, registry dispatch & fallback card for all 13 widgets
 │       ├── WidgetCreatorModal.tsx   # Preserved internal module (removed from primary navigation/composer surfaces)
 │       ├── builder/                 # Preserved Visual Tool Builder modules
 │       └── widgets/                 # Shared WidgetShell + 13 modular interactive widget components
 └── tests/
-    └── smoke.test.ts                # Automated unit/integration/static tests across chat, models, widgets & builder
+    └── smoke.test.ts                # Automated unit/integration/static tests across chat, models, widgets & File Expert
 ```
 
 ---
@@ -299,47 +302,39 @@ flowchart TB
 
 ---
 
-### 3.7 Modular Widget Skills, Renderers & Safe Formula Engine
+### 3.7 Modular Widget Skills, Widget Pro Renderers & Safe Formula Engine
 - **Files:**
   - Skill specs: `src/skills/types.ts`, `src/skills/index.ts`, `src/skills/{diagram_maker,question_builder,table_spreadsheet,task_checklist,progressive_explanation,calculator_tools,chart_visuals}.ts`
-  - UI & Parser: `src/components/MessageItem.tsx`, `src/components/InteractiveWidget.tsx`, `src/components/WidgetCreatorModal.tsx`, `src/lib/safeFormula.ts`
-- **How Skills Connect:**
+  - Schemas, Appearance & Validation: `src/lib/widgets/{types,appearance,chartHelpers,validator,helpers,persistence}.ts`, `src/lib/safeFormula.ts`, `src/lib/svgSanitizer.ts`
+  - Renderers & Shell: `src/components/MessageItem.tsx`, `src/components/InteractiveWidget.tsx`, `src/components/widgets/{WidgetShell,registry,widgetProps}.tsx`, and the 13 modular renderers (`ChecklistWidget`, `DiagramWidget`, `ProgressiveWidget`, `TableWidget`, `SvgWidget`, `ChartWidget`, `CalculatorWidget`, `FormWidget`, `QuestionsWidget`, `QuizWidget`, `FlashcardWidget`, `KanbanWidget`, `DataExplorerWidget`).
+- **How Skills & Validation Connect:**
   1. `src/skills/index.ts` registers **7** `SkillDefinition` objects in `ALL_SKILLS`.
-  2. `compileSkillsSystemPrompt(effort)` embeds all 7 skill instructions and JSON ```` ```widget ```` rules into the LLM system prompt on every `/api/chat` call.
-  3. `GET /api/skills` exposes `getSkillsCatalog()` (currently **not fetched** by the frontend; `WidgetCreatorModal` uses its own hardcoded `TEMPLATES` array).
-  4. In `MessageItem.tsx`, `ReactMarkdown`'s custom `code` renderer detects:
-     - `lang === 'svg'` or code containing `<svg` + `</svg>` → `<InteractiveWidget data={{ type: 'svg', content }} />`.
-     - `lang === 'widget'`, `lang === 'interactive'`, or JSON blocks starting with `{` and containing `"type"`/`"steps"`/`"items"` → `JSON.parse` → `<InteractiveWidget data={parsedWidget} onSendMessage={onSendMessage} />`. (Falls back to `CodeBlock` while streaming incomplete JSON.)
-- **9 Supported Runtime Widgets (`InteractiveWidget.tsx`):**
-  1. `ChecklistWidget` (`checklist`, `tasks`, `todo`): toggle items, add items, filter `all`/`pending`/`completed`, progress bar, `Send Status` callback.
-  2. `InteractiveDiagramWidget` (`diagram`, `architecture`, `lifecycle`, `request_lifecycle`): 4-col node grid, step inspector, Prev/Next + Auto Play.
-  3. `ProgressiveResponseWidget` (`progressive`, `how_it_works`, `live_explanation`, `stepper`): step scrubber, Play Simulation, key takeaway banner.
-  4. `TableDiagramWidget` (`table`, `table_diagram`, `grid`): supports string or `{ key, label }` columns and array or object rows; live search, column sorting, CSV copy.
-  5. `SvgWidget` (`svg`, `architecture_sketch`): zoom (60%–200%), copy SVG, basic regex `<script>` and `on*="..."` stripping, `dangerouslySetInnerHTML`.
-  6. `ChartWidget` (`chart`): supports `bar` or `donut`/`pie` via `variant`/`chartType` and `items`/`data` arrays with hover tooltips.
-  7. `CalculatorWidget` (`calculator`):
-     - If `formula` string + `inputs[]` exist → `FormulaCalculator` using `evaluateSafeFormula` (`src/lib/safeFormula.ts`).
-     - Otherwise dispatches by `variant`: `loan`, `compound_interest`, or default `split_bill`.
-  8. `FormWidget` (`form`): renders `text`, `select`, `range` fields and submits summary via `onSendMessage`.
-  9. `ButtonsWidget` (`buttons`, `question`, `choice`): single-click prompt dispatch or `isMultiSelect` checkbox chips.
+  2. `compileSkillsSystemPrompt(effort, capability)` embeds all 7 skill instructions, additional Pro widget specs, Chart Pro display options, optional `appearance` configuration, and **AI Design Intelligence** rules into the NVIDIA NIM system prompt on `/api/chat`.
+  3. In `MessageItem.tsx`, `ReactMarkdown`'s custom `code` renderer detects ```` ```svg ```` and ```` ```widget ```` (or JSON widget blocks), parses safely, and mounts `<InteractiveWidget />`.
+  4. `InteractiveWidget.tsx` normalizes and validates every payload via `validateAndNormalizeWidget()` (`MAX_WIDGET_JSON_BYTES = 180 KB`, strict HEX/enum `appearance` sanitization via `normalizeWidgetAppearance()`, Chart Pro field clamping & alias normalization for `horizontal_bar` / string heights, legacy `diagram`/`calculator`/`question` compatibility normalization, safe formula validation, allowlist SVG sanitization), computes user+conversation scoped `localStorage` keys (`buildWidgetStorageKey`), and dispatches to `WIDGET_REGISTRY`.
+- **Widget Pro Design System (`src/lib/widgets/appearance.ts` + `WidgetShell.tsx`):**
+  - Supports optional safe `appearance`: `palette` (`warm | ocean | forest | sunset | violet | monochrome` with light `series` and dark `seriesDark` contrast arrays resolved reactively via `useDarkMode()`), validated 3/6-digit HEX `primaryColor`/`secondaryColor`/`accentColor` and `colors` arrays (up to 12 colors, with automatic WCAG contrast foreground text computation), `size` (`compact | standard | wide`), `density` (`compact | comfortable | spacious`), `preset` (`minimal | editorial | dashboard | playful | professional`), and `emphasis` (`subtle | balanced | bold`).
+  - Rejects raw CSS, HTML, named colors, `rgb()`/`url()`/`expression()` strings cleanly without entering normalized output.
+- **Chart Pro (`src/components/widgets/ChartWidget.tsx` + `src/lib/widgets/chartHelpers.ts`):**
+  - Supports `bar`, `line`, `area`, `pie`, `donut`, and `comparison` charts with configurable `orientation` (`vertical` | `horizontal`), bounded `height` (`160..520` or `compact | standard | tall`), `showLegend`, `legendPosition` (`top` | `bottom` | `right`), `showGrid`, `showDataLabels`, `showAxisLabels`, `valueFormat` (`auto` | `compact` | `standard` | `currency` | `percent`), signed zero-baseline negative scaling (`computeChartBounds` / `computeChartTicks`), smooth cubic Bezier curves (`buildSmoothLinePath`), gradient area fills, dashed comparison curves & deltas (`computeComparisonDelta`), floating hover tooltips, `dashboard`/`professional` KPI summary strip, pie/donut percentage labels, smart dense X-axis label thinning/angling, and full light/dark CSS-variable surface parity.
 - **Safe Formula Parser (`src/lib/safeFormula.ts`):**
   - Tokenizes numbers, identifiers (`Math.*`, `PI`, `E`, variables), operators (`+ - * / ^`), parentheses, and commas, then evaluates via recursive descent (`parseExpression` → `parseTerm` → `parsePower` → `parseUnary` → `parsePrimary`).
-  - Only allows whitelisted functions (`pow`, `sqrt`, `round`, `floor`, `ceil`, `abs`, `min`, `max`, `log`) and declared variable keys; rejects `process.exit(1)`, unknown variables, or >500-char expressions by returning `null`.
+  - Only allows whitelisted functions (`pow`, `sqrt`, `round`, `floor`, `ceil`, `abs`, `min`, `max`, `log`) and declared variable keys; rejects arbitrary JS execution, unknown variables, or >500-char expressions by returning `null`.
 
 ---
 
-### 3.8 Chat Composer, File Handling & Voice Dictation
-- **Files:** `src/components/ChatComposer.tsx`, `server.ts`
-- **Composer Controls:**
-  - Auto-resizing `<textarea>` (`text-base` 16px on mobile to avoid iOS Safari auto-zoom; `Enter` submits, `Shift+Enter` inserts newline).
-  - **Desktop strip:** Attach (`+`), `Search` toggle pill, `Effort` dropdown (`EFFORT_OPTIONS`), and `Creator` launcher (`WidgetCreatorModal`).
-  - **Mobile (`<640px`):** Single `+` trigger opens a fixed bottom sheet (`Actions & Tools`) containing `Web Search`, `Attach File`, `Interactive Skills & Creator`, and 4-column `Reasoning Effort` grid.
-- **File Handling (Actual Implementation):**
-  - `handleFileSelect` only extracts `{ name: f.name, size: ... }` into `attachedFiles` state. **File contents are never read or uploaded.**
-  - `handleSubmit` prepends `[Attached file: name (size)]` text lines before `content.trim()`.
-  - `server.ts` matches `/\[Attached file: ([^\(\]]+) \(([^\)\]]+)\)\]/g` and emits `file_inspect` Show Work steps claiming `"Read <name>"` / `"Verified <name> structure"`, even though no file bytes exist on the server.
+### 3.8 Chat Composer, File Expert & Downloadable Artifacts
+- **Files:** `src/components/ChatComposer.tsx`, `src/components/FileArtifactCard.tsx`, `src/components/MessageItem.tsx`, `src/lib/fileUpload.ts`, `src/lib/fileArtifacts.ts`, `src/server/fileExpert.ts`, `server.ts`
+- **Composer Controls & Drag-and-Drop:**
+  - Auto-resizing `<textarea>` (`text-base` 16px on mobile to avoid iOS Safari auto-zoom; `Enter` submits, `Shift+Enter` inserts newline), drag-and-drop overlay, Paperclip picker, `Search` toggle, `EffortSlider` popover, Voice dictation, and Send/Stop button.
+- **File Expert Pipeline:**
+  - Browser (`readAndValidateBrowserFile`) validates text/code/CSV/JSON locally (`<= 200 KB`) and verifies binary magic bytes (`%PDF-`, ZIP PK headers, rejecting legacy OLE2 `.doc/.xls/.ppt` and `MZ`/`ELF` binaries) for `.pdf`, `.docx`, `.xlsx`, and `.pptx` (`<= 5 MB`) before posting base64 to `POST /api/files/inspect` (protected by `requireFirebaseAuth` + `30 req/min` rate limiter).
+  - Server (`src/server/fileExpert.ts`) enforces ZIP-bomb limits (`MAX_ZIP_ENTRIES = 500`, `MAX_ZIP_ENTRY_BYTES = 10 MB`, `MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES = 20 MB`, `MAX_ZIP_COMPRESSION_RATIO = 120`, path traversal blocking, passive VBA macro warning) and parses PDF pages (`pdfjs-dist`), Word headings/lists/tables, Excel sheets/dates/cached formulas/tabular stats, and PowerPoint slides/speaker notes with `file_inspect` Show Work events.
+  - `selectRelevantFileContent` + `buildConversationContext` perform query-targeted chunk retrieval across up to 5 retained conversation files and emit honest `partialNote` disclosures when large documents exceed context limits.
+- **Downloadable Artifacts (`FileArtifactCard.tsx` + `src/lib/fileArtifacts.ts`):**
+  - Model ```` ```file ```` blocks are validated (`MAX_ARTIFACT_BYTES = 512 KB`, traversal/null/Windows-reserved/executable extension blocking, `_output` collision renaming vs. uploaded filenames, JSON syntax verification, SVG XSS sanitization, non-executed HTML preview-only mode) and rendered directly inside chat with Preview, Copy, and Download actions (`file_output` Show Work activity).
 - **Voice Dictation:**
-  - Uses browser `SpeechRecognition` / `webkitSpeechRecognition` (`continuous: true`, `interimResults: true`). Appends `event.results[i][0].transcript` directly to `content`.
+  - Uses browser `SpeechRecognition` / `webkitSpeechRecognition` (`continuous: true`, `interimResults: true`). Stores pre-session base text so interim hypotheses update cleanly without word duplication.
 
 ---
 
@@ -691,4 +686,35 @@ Verified directly in `/app/applet`:
   - Updated `server.ts`, `src/server/tools.ts`, `src/assistant/capabilities.ts`, and `src/types/chat.ts` (`SearchSource` extended with `domain`, `score`, `publishedDate`).
   - Updated `ChatWorkspace.tsx`, `ChatComposer.tsx`, and `MessageItem.tsx`: compact `"Searching the web..."` live status, expandable search steps, multi-round `<think>`/`<thought>` block extraction (`extractThinkingAndDisplay`), and validated clickable **Sources** citations placed beneath the final assistant response.
 - **Verification:** Added `Tavily Native Web Search & NVIDIA Tool-Calling Integration` suite in `tests/smoke.test.ts` and verified `npm test`, `npm run lint`, and `npm run build`.
+
+### 2026-12-15 — Brahmāstra Widget Pro Upgrade (`src/lib/widgets/*`, `src/components/widgets/*`, `src/skills/*`)
+- **Summary of Changes:**
+  1. **Safe Design Configuration System (`src/lib/widgets/types.ts`, `src/lib/widgets/appearance.ts`, `src/lib/widgets/validator.ts`):**
+     - Added optional `appearance` configuration (`palette`: `warm | ocean | forest | sunset | violet | monochrome` with `series` + dark-mode `seriesDark` arrays; validated 3/6-digit HEX `primaryColor`, `secondaryColor`, `accentColor`, and `colors` arrays up to 12 colors; `size`: `compact | standard | wide`; `density`: `compact | comfortable | spacious`; `preset`: `minimal | editorial | dashboard | playful | professional`; `emphasis`: `subtle | balanced | bold`) across all 13 widget types with backward-compatible omission defaults.
+     - Enforced strict HEX & enum validation (`isValidHexColor`, `normalizeHexColor`, `normalizeWidgetAppearance`) so arbitrary CSS/HTML/functions/named colors are rejected with warnings, computed WCAG-compliant foreground contrast (`getContrastTextColor`), and preserved legacy compatibility for `diagram` node/edge `steps`, `calculator` (`name`/`default`/`outputPrefix`/`outputSuffix`), `question`/`quiz` (`detail`), `horizontal_bar` / `horizontal_bar_chart` aliases, semantic string `height` values, and `valueFormat: 'number'`.
+  2. **Chart Pro Upgrade (`src/lib/widgets/chartHelpers.ts`, `src/components/widgets/ChartWidget.tsx`):**
+     - Added horizontal and vertical bar orientation (with live toggle and dynamic left-label margin), bounded `height` (`160–520px`), `showLegend`, `legendPosition` (`top | bottom | right`), `showGrid`, `showDataLabels`, `showAxisLabels`, `valueFormat` (`auto | compact | standard | currency | percent`) with signed negative formatting, negative zero-baseline domain scaling (`computeChartBounds` / `computeChartTicks`), smooth cubic Bezier curves (`buildSmoothLinePath`), gradient area fills, dashed secondary comparison overlays & deltas (`computeComparisonDelta`), pie/donut slice percentages, `dashboard`/`professional` KPI summary strip, floating plot-anchored hover tooltips, smart dense X-axis label thinning/angling, and reactive light/dark SVG styling via `useDarkMode()`.
+  3. **Unified Shell & All 13 Widget Renderers (`src/components/widgets/WidgetShell.tsx`, `src/components/widgets/*.tsx`):**
+     - Added `useDarkMode()` (`MutationObserver` on `document.documentElement`), `WidgetCard`, `WidgetFooter`, and `WidgetPrimaryButton` alongside theme-aware `WidgetHeader`, upgrading `ChartWidget`, `DiagramWidget`, `TableWidget`, `DataExplorerWidget`, `CalculatorWidget`, `ChecklistWidget`, `SvgWidget`, `QuizWidget`, `FlashcardWidget`, `FormWidget`, `ProgressiveWidget`, `KanbanWidget`, and `QuestionsWidget` to honor appearance presets, density spacing, palette accents, and light/dark contrast while keeping `WIDGET_REGISTRY`, `InteractiveWidget.tsx` streaming/error-fallback flow, widget actions, and scoped persistence intact.
+  4. **AI Design Intelligence (`src/skills/index.ts`, `src/skills/*.ts`):**
+     - Updated compiled skill instructions (`WIDGET PRO DESIGN CONFIGURATION` and `AI DESIGN INTELLIGENCE RULES`) and all 7 skill modules (`chart_visuals`, `diagram_maker`, `table_spreadsheet`, `calculator_tools`, `progressive_explanation`, `question_builder`, `task_checklist`) with `appearance` and Chart Pro schemas plus domain-appropriate preset/palette/chart-type heuristics, explicit user styling fidelity, prose-first restraint, and strict non-fabrication guarantees.
+- **Verification:** Added Widget Pro unit & regression tests in `tests/smoke.test.ts` (including dark-mode contrast, `colors` sanitization, chart helpers, `ALL_SKILLS` schema validation, and legacy widget backward compatibility) and ran `npm run lint` (`tsc --noEmit`, exit 0), `npm test` (69/69 passed across 17 suites), and `npm run build` (`vite build`, 1,984 modules, exit 0).
+
+### 2026-12-15 — Milestone 3.1: File Expert (`src/server/fileExpert.ts`, `src/lib/fileUpload.ts`, `src/lib/fileArtifacts.ts`, `src/components/FileArtifactCard.tsx`)
+- **Summary of Changes:**
+  1. **Real Multi-Format Document, Spreadsheet & Presentation Parsing (`src/server/fileExpert.ts`, `src/lib/fileUpload.ts`, `server.ts`):**
+     - Added zero-vulnerability open-source parsing via `pdfjs-dist`, `jszip`, and `fast-xml-parser` (`exceljs` was evaluated and removed after `npm audit --omit=dev` flagged transitive Zip Slip advisories in `unzipper`).
+     - Added protected/rate-limited `POST /api/files/inspect` (`requireFirebaseAuth`, `30 req/min`, `10mb` JSON limit) and inline `/api/chat` fallback parsing supporting `.pdf` (`Page N` chunks via Y-coordinate line reconstruction), `.docx` (headings `Heading1–6`/`Title`/`outlineLvl`, bullets, Markdown pipe tables), `.xlsx` (multi-sheet `Sheet: Name` chunks, `sharedStrings.xml`, serial dates, cached `<v>` formula values without evaluation, duplicates/missing-cell/numeric statistics via `computeTabularStats`), and `.pptx` (`Slide N` + `Speaker Notes`), alongside existing 1-based line-numbered code, CSV, JSON, and Markdown formats.
+     - Enforced strict binary & security validation (`inspectBinarySignature` catching `MZ`/`ELF`/legacy OLE2 spoofs, `MAX_ZIP_ENTRIES = 500`, `MAX_ZIP_ENTRY_BYTES = 10 MB`, `MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES = 20 MB`, `MAX_ZIP_COMPRESSION_RATIO = 120`, path traversal blocking, passive VBA `vbaProject.bin` warning without macro execution, and 12s parse timeouts).
+  2. **File Intelligence, Source References, Chunk Retrieval & Multi-Turn Persistence (`src/lib/fileUpload.ts`, `src/assistant/context.ts`, `src/assistant/capabilities.ts`, `src/server/tools.ts`, `src/lib/chatStorage.ts`, `firebase-blueprint.json`):**
+     - Implemented `selectRelevantFileContent()` with explicit `Page N`, `Slide N`, `Lines A–B`, and keyword scoring plus honest `partialNote` coverage disclosures when documents exceed budget.
+     - Extended `buildConversationContext()` to preserve up to 5 distinct uploaded files across conversation turns (`activeFiles`, `hasHistoricalAttachments`) for follow-up Q&A and cross-file comparisons, and upgraded `uploaded_files` into the File Expert Directive enforcing untrusted-data boundaries, exact citations, and zero fabrication.
+     - Added `compactAttachmentsForFirestore()` in `src/lib/chatStorage.ts` and documented optional `attachments` / `usedWebSearch` fields in `firebase-blueprint.json` so reloaded Firestore threads remain well under the 1 MiB document cap.
+  3. **Downloadable File Artifacts & Chat UI Integration (`src/lib/fileArtifacts.ts`, `src/components/FileArtifactCard.tsx`, `src/components/ChatComposer.tsx`, `src/components/MessageItem.tsx`, `src/components/ChatWorkspace.tsx`, `src/skills/index.ts`, `src/server/nvidiaWebLoop.ts`):**
+     - Added ```` ```file ```` output schema guidance in `compileSkillsSystemPrompt()`, `file_output` Show Work detection in `nvidiaWebLoop.ts`, and `FileArtifactCard.tsx` with `validateAndNormalizeFileArtifact()` (512 KB cap, path-traversal/null-byte/Windows-reserved/executable extension blocking, `_output` collision renaming against conversation uploads, JSON syntax validation, SVG `<script>` scrubbing, and non-executed plain-text preview for HTML/code).
+     - Enhanced `ChatComposer.tsx` (drag-and-drop overlay, parsing status, auth-backed binary extraction, category icons, partial/truncation warnings) and `MessageItem.tsx` (rich user attachment badges + inline `FileArtifactCard` rendering).
+  4. **Known Limitations:**
+     - Scanned image-only PDFs without embedded selectable text return a clear unsupported/no-text message (no OCR engine bundled).
+     - Legacy binary Office formats (`.doc`, `.xls`, `.ppt`) are rejected with a clear prompt to save as OpenXML (`.docx`, `.xlsx`, `.pptx`).
+- **Verification:** Added `File Expert Milestone 3.1 Suite` to `tests/smoke.test.ts` covering synthetic PDF, DOCX, XLSX, PPTX, spoofed/corrupted/oversized/OLE/ZIP-bomb/traversal/macro inputs, line numbering, large-file chunk retrieval, multi-file comparison, multi-turn retention, and downloadable artifact validation. Verified `npm run lint`, `npm test`, and `npm run build` (`vite build`).
 

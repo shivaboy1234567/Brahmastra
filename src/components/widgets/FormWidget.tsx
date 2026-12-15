@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, ClipboardList, RotateCcw, Send } from 'lucide-react';
+import { resolveWidgetAppearance } from '../../lib/widgets/appearance.ts';
 import type { FormWidgetData } from '../../lib/widgets/types.ts';
 import {
   clearWidgetState,
@@ -8,13 +9,14 @@ import {
   saveWidgetState,
 } from '../../lib/widgets/persistence.ts';
 import {
-  WIDGET_BTN_PRIMARY,
   WIDGET_BTN_SECONDARY,
-  WIDGET_CARD_CLASS,
-  WIDGET_FOOTER_CLASS,
   WIDGET_INPUT_CLASS,
+  WidgetCard,
   WidgetEmptyState,
+  WidgetFooter,
   WidgetHeader,
+  WidgetPrimaryButton,
+  useDarkMode,
 } from './WidgetShell.tsx';
 import type { WidgetRuntimeContextProps } from './widgetProps.ts';
 
@@ -50,6 +52,8 @@ export const FormWidget: React.FC<Props> = ({
   widgetId,
   onEmitAction,
 }) => {
+  const isDark = useDarkMode();
+  const theme = useMemo(() => resolveWidgetAppearance(widget.appearance, isDark), [widget.appearance, isDark]);
   const initialValues = useMemo(() => buildInitialFormState(widget), [widget]);
 
   const persisted = useMemo(() => {
@@ -127,8 +131,9 @@ export const FormWidget: React.FC<Props> = ({
 
   if (widget.fields.length === 0) {
     return (
-      <div className={WIDGET_CARD_CLASS}>
+      <WidgetCard appearance={widget.appearance}>
         <WidgetHeader
+          appearance={widget.appearance}
           icon={<ClipboardList className="w-4 h-4" />}
           title={widget.title || 'Interactive Form'}
           subtitle={widget.subtitle}
@@ -137,13 +142,14 @@ export const FormWidget: React.FC<Props> = ({
           title="No form fields configured"
           description="Ask Brahmāstra to include form inputs so you can fill out and submit structured parameters."
         />
-      </div>
+      </WidgetCard>
     );
   }
 
   return (
-    <form onSubmit={handleSubmit} className={WIDGET_CARD_CLASS} noValidate>
+    <WidgetCard appearance={widget.appearance} asForm onSubmit={handleSubmit} noValidate>
       <WidgetHeader
+        appearance={widget.appearance}
         icon={<ClipboardList className="w-4 h-4" />}
         title={widget.title || 'Interactive Parameters'}
         subtitle={widget.subtitle}
@@ -156,7 +162,7 @@ export const FormWidget: React.FC<Props> = ({
         }
       />
 
-      <div className="p-4 space-y-3.5">
+      <div className={`${theme.densityTokens.bodyPad} ${theme.densityTokens.rowGap}`}>
         {widget.fields.map(field => {
           const errorMsg = errors[field.id];
           const val = values[field.id];
@@ -166,7 +172,7 @@ export const FormWidget: React.FC<Props> = ({
               {field.type !== 'checkbox' && (
                 <label
                   htmlFor={`form_${widgetId}_${field.id}`}
-                  className="block text-xs font-medium text-stone-700 dark:text-stone-200"
+                  className="block text-xs font-medium text-[#18181A] dark:text-[#F3F3F0]"
                 >
                   {field.label}
                   {field.required && <span className="text-rose-500 ml-0.5">*</span>}
@@ -189,31 +195,41 @@ export const FormWidget: React.FC<Props> = ({
                 </select>
               ) : field.type === 'radio' ? (
                 <div className="flex flex-wrap gap-2 pt-0.5">
-                  {(field.options || []).map(opt => (
-                    <label
-                      key={opt}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs cursor-pointer transition-colors ${
-                        val === opt
-                          ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-400 text-stone-900 dark:text-stone-100 font-medium'
-                          : 'border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name={`form_${widgetId}_${field.id}`}
-                        value={opt}
-                        checked={val === opt}
-                        onChange={() => setValues(prev => ({ ...prev, [field.id]: opt }))}
-                      />
-                      <span>{opt}</span>
-                    </label>
-                  ))}
+                  {(field.options || []).map(opt => {
+                    const isChecked = val === opt;
+                    return (
+                      <label
+                        key={opt}
+                        style={
+                          isChecked
+                            ? { backgroundColor: theme.accentSoft, borderColor: theme.accentColor }
+                            : undefined
+                        }
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs cursor-pointer transition-colors ${
+                          isChecked
+                            ? 'text-[#18181A] dark:text-[#F3F3F0] font-medium'
+                            : 'border-[var(--border-hairline)] text-[#5C5C57] dark:text-[#A4A4A0]'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name={`form_${widgetId}_${field.id}`}
+                          value={opt}
+                          checked={isChecked}
+                          style={{ accentColor: theme.accentColor }}
+                          onChange={() => setValues(prev => ({ ...prev, [field.id]: opt }))}
+                        />
+                        <span>{opt}</span>
+                      </label>
+                    );
+                  })}
                 </div>
               ) : field.type === 'checkbox' ? (
-                <label className="flex items-center gap-2 text-xs text-stone-700 dark:text-stone-200 cursor-pointer min-h-[30px]">
+                <label className="flex items-center gap-2 text-xs text-[#18181A] dark:text-[#F3F3F0] cursor-pointer min-h-[30px]">
                   <input
                     type="checkbox"
                     checked={Boolean(val)}
+                    style={{ accentColor: theme.accentColor }}
                     onChange={e => setValues(prev => ({ ...prev, [field.id]: e.target.checked }))}
                   />
                   <span>
@@ -231,9 +247,10 @@ export const FormWidget: React.FC<Props> = ({
                     step={field.step ?? 1}
                     value={Number(val ?? field.min ?? 0)}
                     onChange={e => setValues(prev => ({ ...prev, [field.id]: Number(e.target.value) }))}
-                    className="flex-1 accent-amber-500 cursor-pointer"
+                    style={{ accentColor: theme.accentColor }}
+                    className="flex-1 cursor-pointer"
                   />
-                  <span className="w-12 text-right font-mono tabular-nums text-xs text-stone-700 dark:text-stone-200">
+                  <span className="w-12 text-right font-mono tabular-nums text-xs text-[#18181A] dark:text-[#F3F3F0]">
                     {String(val ?? 0)}
                   </span>
                 </div>
@@ -261,7 +278,7 @@ export const FormWidget: React.FC<Props> = ({
         })}
       </div>
 
-      <div className={WIDGET_FOOTER_CLASS}>
+      <WidgetFooter appearance={widget.appearance}>
         <div className="text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
           {submitted && (
             <>
@@ -270,11 +287,11 @@ export const FormWidget: React.FC<Props> = ({
             </>
           )}
         </div>
-        <button type="submit" className={WIDGET_BTN_PRIMARY}>
+        <WidgetPrimaryButton type="submit" appearance={widget.appearance}>
           <Send className="w-3.5 h-3.5" />
           <span>{widget.submitLabel || 'Submit Form'}</span>
-        </button>
-      </div>
-    </form>
+        </WidgetPrimaryButton>
+      </WidgetFooter>
+    </WidgetCard>
   );
 };

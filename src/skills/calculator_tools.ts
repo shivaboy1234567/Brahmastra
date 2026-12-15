@@ -11,30 +11,41 @@ export const calculatorToolsSkill: SkillDefinition = {
   schemaExample: {
     type: 'calculator',
     title: 'Monthly Loan Payment Estimator',
-    formula: '(principal * (rate / 1200) * Math.pow(1 + (rate / 1200), tenure)) / (Math.pow(1 + (rate / 1200), tenure) - 1)',
+    subtitle: 'Interactive principal, interest, and term model',
+    formula: '(principal * (rate / 1200) * pow(1 + (rate / 1200), tenure)) / (pow(1 + (rate / 1200), tenure) - 1)',
     inputs: [
-      { name: 'principal', label: 'Loan Amount ($)', min: 5000, max: 1000000, default: 250000, step: 5000 },
-      { name: 'rate', label: 'Annual Interest Rate (%)', min: 1, max: 15, default: 6.5, step: 0.1 },
-      { name: 'tenure', label: 'Loan Tenure (Months)', min: 12, max: 360, default: 360, step: 12 }
+      { id: 'principal', label: 'Loan Amount ($)', min: 5000, max: 1000000, value: 250000, step: 5000, prefix: '$' },
+      { id: 'rate', label: 'Annual Interest Rate (%)', min: 1, max: 15, value: 6.5, step: 0.1, suffix: '%' },
+      { id: 'tenure', label: 'Loan Tenure (Months)', min: 12, max: 360, value: 360, step: 12, suffix: ' mo' },
     ],
-    outputPrefix: '$',
-    outputSuffix: ' / month'
+    resultLabel: 'Monthly Payment',
+    prefix: '$',
+    suffix: ' / month',
+    appearance: {
+      palette: 'ocean',
+      preset: 'professional',
+      size: 'compact',
+      density: 'comfortable',
+    },
   },
   systemPromptInstructions: `
 ### SKILL: Live Calculators & Mini-Tools (type: "calculator")
 - When user asks to calculate costs, loan payments, split bills, ROI, or token consumption, output an interactive calculator widget with sliders.
+- For financial calculators, prefer \`"professional"\` preset with \`"monochrome"\` or \`"ocean"\` palette and \`size: "compact"\`.
 - Format strictly as a valid json codeblock with \`\`\`widget tag:
 \`\`\`widget
 {
   "type": "calculator",
   "title": "<Calculator Title>",
-  "formula": "<Valid JavaScript Math expression using input names>",
+  "formula": "<Safe math expression using input ids, e.g. var1 * var2>",
   "inputs": [
-    { "name": "var1", "label": "Label 1", "min": 0, "max": 100, "default": 20, "step": 1 },
-    { "name": "var2", "label": "Label 2", "min": 1, "max": 10, "default": 5, "step": 1 }
+    { "id": "var1", "label": "Label 1", "min": 0, "max": 100, "value": 20, "step": 1 },
+    { "id": "var2", "label": "Label 2", "min": 1, "max": 10, "value": 5, "step": 1 }
   ],
-  "outputPrefix": "$",
-  "outputSuffix": " / mo"
+  "resultLabel": "Result",
+  "prefix": "$",
+  "suffix": " / mo",
+  "appearance": { "palette": "ocean", "preset": "professional", "size": "compact" }
 }
 \`\`\`
 `,
@@ -46,5 +57,5 @@ export const calculatorToolsSkill: SkillDefinition = {
       Array.isArray(payload.inputs) &&
       payload.inputs.length > 0
     );
-  }
+  },
 };

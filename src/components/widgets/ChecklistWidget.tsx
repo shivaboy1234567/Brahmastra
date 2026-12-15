@@ -18,6 +18,7 @@ import type {
   ChecklistPriority,
   ChecklistWidgetData,
 } from '../../lib/widgets/types.ts';
+import { resolveWidgetAppearance } from '../../lib/widgets/appearance.ts';
 import {
   computeChecklistStats,
   filterChecklistItems,
@@ -25,13 +26,14 @@ import {
 } from '../../lib/widgets/helpers.ts';
 import { clearWidgetState, loadWidgetState, saveWidgetState } from '../../lib/widgets/persistence.ts';
 import {
-  WIDGET_BTN_PRIMARY,
   WIDGET_BTN_SECONDARY,
-  WIDGET_CARD_CLASS,
-  WIDGET_FOOTER_CLASS,
   WIDGET_INPUT_CLASS,
+  WidgetCard,
   WidgetEmptyState,
+  WidgetFooter,
   WidgetHeader,
+  WidgetPrimaryButton,
+  useDarkMode,
 } from './WidgetShell.tsx';
 import type { WidgetRuntimeContextProps } from './widgetProps.ts';
 
@@ -45,6 +47,9 @@ export const ChecklistWidget: React.FC<Props> = ({
   widgetId,
   onEmitAction,
 }) => {
+  const isDark = useDarkMode();
+  const theme = useMemo(() => resolveWidgetAppearance(widget.appearance, isDark), [widget.appearance, isDark]);
+
   const persisted = useMemo(() => {
     if (!widget.persistState) return null;
     return loadWidgetState<{ items: ChecklistItemData[] }>(storageKey);
@@ -163,13 +168,17 @@ export const ChecklistWidget: React.FC<Props> = ({
 
   const priorityTextTone = (priority: ChecklistPriority) => {
     if (priority === 'high') return 'text-rose-600 dark:text-rose-400';
-    if (priority === 'low') return 'text-stone-400 dark:text-stone-500';
+    if (priority === 'low') return 'text-[#8A8A84] dark:text-[#777A80]';
     return 'text-amber-600 dark:text-amber-400';
   };
 
+  const progressFillColor =
+    stats.percent === 100 && stats.total > 0 ? '#10b981' : theme.accentColor;
+
   return (
-    <div className={WIDGET_CARD_CLASS}>
+    <WidgetCard appearance={widget.appearance}>
       <WidgetHeader
+        appearance={widget.appearance}
         icon={<CheckSquare className="w-4 h-4" />}
         title={widget.title || 'Action Checklist'}
         subtitle={widget.subtitle}
@@ -193,26 +202,24 @@ export const ChecklistWidget: React.FC<Props> = ({
       />
 
       {/* Progress Bar */}
-      <div className="h-1.5 w-full bg-stone-100 dark:bg-stone-800 overflow-hidden">
+      <div className="h-1.5 w-full bg-[#F6F5F0] dark:bg-[#24262A] overflow-hidden">
         <div
-          className={`h-full transition-all duration-300 ${
-            stats.percent === 100 && stats.total > 0 ? 'bg-emerald-500' : 'bg-amber-400'
-          }`}
-          style={{ width: `${stats.percent}%` }}
+          className="h-full transition-all duration-300"
+          style={{ width: `${stats.percent}%`, backgroundColor: progressFillColor }}
         />
       </div>
 
       {/* Search & Filters */}
-      <div className="px-4 py-2.5 border-b border-[var(--border-hairline)] flex flex-wrap items-center gap-2">
+      <div className={`${theme.densityTokens.sectionPad} border-b border-[var(--border-hairline)] flex flex-wrap items-center gap-2`}>
         <div className="relative flex-1 min-w-[160px]">
-          <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-[#8A8A84] dark:text-[#777A80] absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             placeholder="Filter tasks or categories…"
             aria-label="Filter checklist tasks"
-            className={`${WIDGET_INPUT_CLASS} w-full pl-8 bg-stone-50/70 dark:bg-stone-800/50`}
+            className={`${WIDGET_INPUT_CLASS} w-full pl-8`}
           />
         </div>
 
@@ -240,7 +247,7 @@ export const ChecklistWidget: React.FC<Props> = ({
         </select>
       </div>
 
-      {/* Task Rows: natural document flow without trapped nested scrollbars */}
+      {/* Task Rows */}
       {items.length === 0 ? (
         <WidgetEmptyState
           title="No tasks in this checklist yet"
@@ -262,16 +269,25 @@ export const ChecklistWidget: React.FC<Props> = ({
           {filteredItems.map(item => (
             <div
               key={item.id}
-              className="px-4 py-2.5 flex items-start sm:items-center gap-2.5 hover:bg-stone-50/80 dark:hover:bg-stone-800/35 transition-colors group"
+              className={`${theme.densityTokens.sectionPad} flex items-start sm:items-center gap-2.5 hover:bg-[#F6F5F0]/60 dark:hover:bg-[#24262A]/40 transition-colors group`}
             >
               <button
                 type="button"
                 onClick={() => toggleItem(item.id)}
                 aria-label={`Mark "${item.text}" as ${item.done ? 'incomplete' : 'complete'}`}
-                className={`mt-0.5 sm:mt-0 w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                style={
                   item.done
-                    ? 'bg-amber-400 border-amber-400 text-stone-950'
-                    : 'border-stone-300 dark:border-stone-600 hover:border-amber-400'
+                    ? {
+                        backgroundColor: theme.accentColor,
+                        borderColor: theme.accentColor,
+                        color: theme.accentTextColor,
+                      }
+                    : undefined
+                }
+                className={`mt-0.5 sm:mt-0 w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E] ${
+                  item.done
+                    ? ''
+                    : 'border-[var(--border-strong)] hover:border-[#F5B82E]'
                 }`}
               >
                 {item.done && <Check className="w-3 h-3 stroke-[3]" />}
@@ -289,15 +305,16 @@ export const ChecklistWidget: React.FC<Props> = ({
                       if (e.key === 'Enter') commitEdit(item.id);
                       if (e.key === 'Escape') setEditingId(null);
                     }}
-                    className="w-full px-2 py-1 rounded-md border border-amber-400 bg-white dark:bg-stone-800 text-xs text-stone-900 dark:text-stone-100 outline-none"
+                    style={{ borderColor: theme.accentColor }}
+                    className="w-full px-2 py-1 rounded-md border bg-[#FAF9F6] dark:bg-[#191A1D] text-xs text-[#18181A] dark:text-[#F3F3F0] outline-none"
                   />
                 ) : (
                   <div className="flex items-baseline justify-between gap-2 flex-wrap">
                     <span
                       className={`text-xs leading-snug ${
                         item.done
-                          ? 'line-through text-stone-400 dark:text-stone-500'
-                          : 'text-stone-800 dark:text-stone-100'
+                          ? 'line-through text-[#8A8A84] dark:text-[#777A80]'
+                          : 'text-[#18181A] dark:text-[#F3F3F0]'
                       }`}
                     >
                       {item.text}
@@ -308,8 +325,8 @@ export const ChecklistWidget: React.FC<Props> = ({
                       </span>
                       {item.category && (
                         <>
-                          <span className="text-stone-300 dark:text-stone-700">·</span>
-                          <span className="text-stone-500 dark:text-stone-400">{item.category}</span>
+                          <span className="text-[#8A8A84] dark:text-[#777A80]">·</span>
+                          <span className="text-[#5C5C57] dark:text-[#A4A4A0]">{item.category}</span>
                         </>
                       )}
                     </span>
@@ -323,7 +340,7 @@ export const ChecklistWidget: React.FC<Props> = ({
                   onClick={() => moveItem(item.id, -1)}
                   title="Move up"
                   aria-label="Move task up"
-                  className="p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                  className="p-1 text-[#8A8A84] hover:text-[#18181A] dark:hover:text-[#F3F3F0] cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E]"
                 >
                   <ArrowUp className="w-3.5 h-3.5" />
                 </button>
@@ -332,7 +349,7 @@ export const ChecklistWidget: React.FC<Props> = ({
                   onClick={() => moveItem(item.id, 1)}
                   title="Move down"
                   aria-label="Move task down"
-                  className="p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                  className="p-1 text-[#8A8A84] hover:text-[#18181A] dark:hover:text-[#F3F3F0] cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E]"
                 >
                   <ArrowDown className="w-3.5 h-3.5" />
                 </button>
@@ -341,7 +358,7 @@ export const ChecklistWidget: React.FC<Props> = ({
                   onClick={() => startEditing(item)}
                   title="Edit task"
                   aria-label="Edit task"
-                  className="p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                  className="p-1 text-[#8A8A84] hover:text-[#18181A] dark:hover:text-[#F3F3F0] cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E]"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                 </button>
@@ -350,7 +367,7 @@ export const ChecklistWidget: React.FC<Props> = ({
                   onClick={() => deleteItem(item.id)}
                   title="Delete task"
                   aria-label="Delete task"
-                  className="p-1 text-stone-400 hover:text-rose-500 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                  className="p-1 text-[#8A8A84] hover:text-rose-500 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E]"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -363,7 +380,7 @@ export const ChecklistWidget: React.FC<Props> = ({
       {/* Add New Task */}
       <form
         onSubmit={addItem}
-        className="px-4 py-2.5 border-t border-[var(--border-hairline)] flex flex-wrap items-center gap-2 bg-stone-50/40 dark:bg-stone-900/40"
+        className={`${theme.densityTokens.sectionPad} border-t border-[var(--border-hairline)] flex flex-wrap items-center gap-2 bm-surface-subtle`}
       >
         <input
           type="text"
@@ -397,12 +414,13 @@ export const ChecklistWidget: React.FC<Props> = ({
         </button>
       </form>
 
-      <div className={WIDGET_FOOTER_CLASS}>
-        <span className="text-[11px] tabular-nums text-stone-500 dark:text-stone-400">
+      <WidgetFooter appearance={widget.appearance}>
+        <span className="text-[11px] tabular-nums text-[#8A8A84] dark:text-[#777A80]">
           {stats.completed} completed · {stats.pending} remaining
         </span>
-        <button
+        <WidgetPrimaryButton
           type="button"
+          appearance={widget.appearance}
           disabled={items.length === 0}
           onClick={() =>
             onEmitAction({
@@ -419,12 +437,11 @@ export const ChecklistWidget: React.FC<Props> = ({
               },
             })
           }
-          className={WIDGET_BTN_PRIMARY}
         >
           <Send className="w-3.5 h-3.5" />
           <span>Send progress</span>
-        </button>
-      </div>
-    </div>
+        </WidgetPrimaryButton>
+      </WidgetFooter>
+    </WidgetCard>
   );
 };

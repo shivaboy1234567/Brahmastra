@@ -1,15 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Calculator, RotateCcw, Send } from 'lucide-react';
 import { evaluateSafeFormula } from '../../lib/safeFormula.ts';
+import { resolveWidgetAppearance } from '../../lib/widgets/appearance.ts';
 import type { CalculatorWidgetData } from '../../lib/widgets/types.ts';
 import { clearWidgetState, loadWidgetState, saveWidgetState } from '../../lib/widgets/persistence.ts';
 import {
-  WIDGET_BTN_PRIMARY,
   WIDGET_BTN_SECONDARY,
-  WIDGET_CARD_CLASS,
-  WIDGET_FOOTER_CLASS,
   WIDGET_INPUT_CLASS,
+  WidgetCard,
+  WidgetFooter,
   WidgetHeader,
+  WidgetPrimaryButton,
+  useDarkMode,
 } from './WidgetShell.tsx';
 import type { WidgetRuntimeContextProps } from './widgetProps.ts';
 
@@ -53,6 +55,9 @@ export const CalculatorWidget: React.FC<Props> = ({
   widgetId,
   onEmitAction,
 }) => {
+  const isDark = useDarkMode();
+  const theme = useMemo(() => resolveWidgetAppearance(widget.appearance, isDark), [widget.appearance, isDark]);
+
   const defaultValues = useMemo(() => getDefaultValues(widget), [widget]);
   const persisted = useMemo(() => {
     if (!widget.persistState) return null;
@@ -216,8 +221,9 @@ export const CalculatorWidget: React.FC<Props> = ({
   };
 
   return (
-    <div className={WIDGET_CARD_CLASS}>
+    <WidgetCard appearance={widget.appearance}>
       <WidgetHeader
+        appearance={widget.appearance}
         icon={<Calculator className="w-4 h-4" />}
         title={widget.title || titleByVariant[widget.variant]}
         subtitle={widget.subtitle}
@@ -229,18 +235,18 @@ export const CalculatorWidget: React.FC<Props> = ({
         }
       />
 
-      <div className="p-4 space-y-4">
-        <div className="space-y-3">
+      <div className={`${theme.densityTokens.bodyPad} space-y-4`}>
+        <div className={theme.densityTokens.rowGap}>
           {activeInputs.map(inp => {
             const val = values[inp.id] ?? inp.min;
             return (
               <div key={inp.id} className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <label htmlFor={`calc_${widgetId}_${inp.id}`} className="font-medium text-stone-700 dark:text-stone-200">
+                  <label htmlFor={`calc_${widgetId}_${inp.id}`} className="font-medium text-[#18181A] dark:text-[#F3F3F0]">
                     {inp.label}
                   </label>
                   <div className="flex items-center gap-1">
-                    {inp.prefix && <span className="text-stone-400 font-mono">{inp.prefix}</span>}
+                    {inp.prefix && <span className="text-[#8A8A84] dark:text-[#777A80] font-mono">{inp.prefix}</span>}
                     <input
                       id={`calc_${widgetId}_${inp.id}`}
                       type="number"
@@ -251,7 +257,7 @@ export const CalculatorWidget: React.FC<Props> = ({
                       onChange={e => updateValue(inp.id, Number(e.target.value), inp.min, inp.max)}
                       className={`${WIDGET_INPUT_CLASS} w-24 text-right font-mono tabular-nums`}
                     />
-                    {inp.suffix && <span className="text-stone-400 font-mono">{inp.suffix}</span>}
+                    {inp.suffix && <span className="text-[#8A8A84] dark:text-[#777A80] font-mono">{inp.suffix}</span>}
                   </div>
                 </div>
                 <input
@@ -262,19 +268,26 @@ export const CalculatorWidget: React.FC<Props> = ({
                   value={val}
                   aria-label={`${inp.label} slider`}
                   onChange={e => updateValue(inp.id, Number(e.target.value), inp.min, inp.max)}
-                  className="w-full accent-amber-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
+                  style={{ accentColor: theme.accentColor }}
+                  className="w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E] rounded"
                 />
               </div>
             );
           })}
         </div>
 
-        <div className="p-3.5 rounded-xl bm-surface-subtle space-y-2.5">
+        <div
+          className="p-3.5 rounded-xl border space-y-2.5"
+          style={{
+            backgroundColor: theme.accentSoft,
+            borderColor: theme.accentBorder,
+          }}
+        >
           <div className="flex items-baseline justify-between gap-3 flex-wrap">
-            <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
+            <span className="text-xs font-medium text-[#5C5C57] dark:text-[#A4A4A0]">
               {computedSummary.primaryLabel}
             </span>
-            <span className="text-xl font-semibold font-mono tabular-nums text-stone-900 dark:text-stone-100">
+            <span className="text-xl font-semibold font-mono tabular-nums text-[#18181A] dark:text-[#F3F3F0]">
               {computedSummary.primaryValue}
             </span>
           </div>
@@ -282,8 +295,8 @@ export const CalculatorWidget: React.FC<Props> = ({
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2.5 border-t border-[var(--border-hairline)]">
               {computedSummary.metrics.map((m, idx) => (
                 <div key={idx}>
-                  <p className="text-[11px] text-stone-400">{m.label}</p>
-                  <p className="text-xs font-semibold font-mono tabular-nums text-stone-800 dark:text-stone-200">
+                  <p className="text-[11px] text-[#5C5C57] dark:text-[#A4A4A0]">{m.label}</p>
+                  <p className="text-xs font-semibold font-mono tabular-nums text-[#18181A] dark:text-[#F3F3F0]">
                     {m.value}
                   </p>
                 </div>
@@ -293,12 +306,13 @@ export const CalculatorWidget: React.FC<Props> = ({
         </div>
       </div>
 
-      <div className={WIDGET_FOOTER_CLASS}>
-        <span className="text-[11px] font-mono text-stone-400 truncate max-w-[260px]">
+      <WidgetFooter appearance={widget.appearance}>
+        <span className="text-[11px] font-mono text-[#8A8A84] dark:text-[#777A80] truncate max-w-[260px]">
           {widget.formula ? `Formula: ${widget.formula}` : 'Real-time formula computation'}
         </span>
-        <button
+        <WidgetPrimaryButton
           type="button"
+          appearance={widget.appearance}
           onClick={() =>
             onEmitAction({
               widgetType: 'calculator',
@@ -308,12 +322,11 @@ export const CalculatorWidget: React.FC<Props> = ({
               data: { variant: widget.variant, inputs: values, primary: computedSummary.primaryValue },
             })
           }
-          className={WIDGET_BTN_PRIMARY}
         >
           <Send className="w-3.5 h-3.5" />
           <span>Send result</span>
-        </button>
-      </div>
-    </div>
+        </WidgetPrimaryButton>
+      </WidgetFooter>
+    </WidgetCard>
   );
 };

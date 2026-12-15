@@ -11,8 +11,15 @@ import {
   SlidersHorizontal,
   X,
   FileText,
+  FileSpreadsheet,
+  FileCode2,
+  Presentation,
+  Loader2,
+  AlertTriangle,
+  Upload,
 } from 'lucide-react';
 import { AttachedFilePayload, EffortLevel, EFFORT_OPTIONS } from '../types/chat.ts';
+import { getAuthHeaders } from '../lib/firebase.ts';
 import {
   MAX_FILES_PER_MESSAGE,
   readAndValidateBrowserFile,
@@ -48,6 +55,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [attachedFiles, setAttachedFiles] = useState<AttachedFilePayload[]>([]);
+  const [isParsingFiles, setIsParsingFiles] = useState(false);
+  const [parsingFileName, setParsingFileName] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -89,7 +99,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     };
   }, []);
 
-  const canSubmit = (content.trim().length > 0 || attachedFiles.length > 0) && !isGenerating;
+  const canSubmit = (content.trim().length > 0 || attachedFiles.length > 0) && !isGenerating && !isParsingFiles;
 
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -115,29 +125,35 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     }
   };
 
-  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
+  const processIncomingFiles = async (files: FileList | File[]) => {
     if (!files || files.length === 0) return;
 
     setFileError(null);
+    setIsParsingFiles(true);
     const errors: string[] = [];
     const validAdditions: AttachedFilePayload[] = [];
     let currentCount = attachedFiles.length;
 
-    for (let i = 0; i < files.length; i++) {
-      if (currentCount >= MAX_FILES_PER_MESSAGE) {
-        errors.push(`Maximum ${MAX_FILES_PER_MESSAGE} files allowed per message.`);
-        break;
-      }
+    try {
+      for (let i = 0; i < files.length; i++) {
+        if (currentCount >= MAX_FILES_PER_MESSAGE) {
+          errors.push(`Maximum ${MAX_FILES_PER_MESSAGE} files allowed per message.`);
+          break;
+        }
 
-      const file = files[i];
-      const result = await readAndValidateBrowserFile(file);
-      if (result.ok) {
-        validAdditions.push(result.file);
-        currentCount++;
-      } else {
-        errors.push(result.error);
+        const file = files[i];
+        setParsingFileName(file.name);
+        const result = await readAndValidateBrowserFile(file, getAuthHeaders);
+        if (result.ok) {
+          validAdditions.push(result.file);
+          currentCount++;
+        } else {
+          errors.push(result.error);
+        }
       }
+    } finally {
+      setIsParsingFiles(false);
+      setParsingFileName(null);
     }
 
     if (validAdditions.length > 0) {
@@ -146,8 +162,52 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     if (errors.length > 0) {
       setFileError(errors.join(' '));
     }
+  };
 
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (files && files.length > 0) {
+      await processIncomingFiles(files);
+    }
     e.target.value = '';
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isGenerating && !isDragging) {
+      setIsDragging(true);
+    }
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+    setIsDragging(false);
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    if (isGenerating) return;
+    if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+      await processIncomingFiles(e.dataTransfer.files);
+    }
+  };
+
+  const renderAttachmentIcon = (file: AttachedFilePayload) => {
+    if (file.category === 'spreadsheet' || file.extension === '.csv') {
+      return <FileSpreadsheet className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />;
+    }
+    if (file.category === 'presentation') {
+      return <Presentation className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />;
+    }
+    if (file.category === 'code' || file.category === 'data') {
+      return <FileCode2 className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />;
+    }
+    return <FileText className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />;
   };
 
   const toggleSpeechRecognition = () => {
@@ -252,31 +312,76 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       {/* Quiet Primary Composer */}
       <form
         onSubmit={handleSubmit}
-        className="relative bm-composer border rounded-[22px] shadow-xs focus-within:border-[var(--border-strong)] transition-[border-color,box-shadow] p-2.5 sm:p-3 flex flex-col gap-1.5 text-left"
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        className={`relative bm-composer border rounded-[22px] shadow-xs focus-within:border-[var(--border-strong)] transition-[border-color,box-shadow] p-2.5 sm:p-3 flex flex-col gap-1.5 text-left ${
+          isDragging ? 'border-[#F5B82E] ring-2 ring-[#F5B82E]/30' : ''
+        }`}
       >
+        {isDragging && (
+          <div className="absolute inset-0 z-20 rounded-[22px] bg-[#FAF9F6]/92 dark:bg-[#191A1D]/92 border-2 border-dashed border-[#F5B82E] flex items-center justify-center gap-2 text-xs font-medium text-[#18181A] dark:text-[#F3F3F0] pointer-events-none">
+            <Upload className="w-4 h-4 text-[#F5B82E]" />
+            <span>Drop PDF, Word, Excel, PowerPoint, CSV, or code files to attach</span>
+          </div>
+        )}
+
+        {/* File extraction progress */}
+        {isParsingFiles && (
+          <div className="flex items-center gap-2 px-2 py-1 text-xs text-[#5C5C57] dark:text-[#A4A4A0]">
+            <Loader2 className="w-3.5 h-3.5 text-[#F5B82E] animate-spin shrink-0" />
+            <span className="truncate">
+              Reading &amp; extracting{parsingFileName ? ` ${parsingFileName}` : ' file'}…
+            </span>
+          </div>
+        )}
+
         {/* Attached files */}
         {attachedFiles.length > 0 && (
           <div className="flex flex-wrap gap-1.5 px-1.5 pt-0.5 pb-1">
-            {attachedFiles.map((file, idx) => (
-              <div
-                key={file.id || idx}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] bm-elevated text-[#18181A] dark:text-[#F3F3F0] text-xs border"
-              >
-                <FileText className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />
-                <span className="font-medium truncate max-w-[130px] sm:max-w-[170px]">{file.name}</span>
-                <span className="text-[11px] font-mono tabular-nums text-[#8A8A84] dark:text-[#777A80]">
-                  {file.lineCount}L · {file.sizeLabel}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setAttachedFiles(prev => prev.filter((_, i) => i !== idx))}
-                  className="hover:text-rose-500 p-0.5 ml-0.5 cursor-pointer"
-                  aria-label={`Remove ${file.name}`}
+            {attachedFiles.map((file, idx) => {
+              const hasWarning = Boolean(
+                file.truncated || file.partialNote || (file.metadata?.warnings && file.metadata.warnings.length > 0)
+              );
+              const detailText =
+                file.extension === '.pdf' && file.metadata?.pageCount
+                  ? `PDF · ${file.metadata.pageCount}p · ${file.sizeLabel}`
+                  : file.extension === '.xlsx' && file.metadata?.sheetNames?.length
+                  ? `XLSX · ${file.metadata.sheetNames.length}sh · ${file.sizeLabel}`
+                  : file.extension === '.pptx' && file.metadata?.slideCount
+                  ? `PPTX · ${file.metadata.slideCount}sl · ${file.sizeLabel}`
+                  : file.extension === '.docx'
+                  ? `DOCX · ${file.lineCount}L · ${file.sizeLabel}`
+                  : `${file.lineCount}L · ${file.sizeLabel}`;
+
+              return (
+                <div
+                  key={file.id || idx}
+                  title={file.partialNote || file.structureSummary || file.name}
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] bm-elevated text-[#18181A] dark:text-[#F3F3F0] text-xs border"
                 >
-                  <X className="w-3 h-3" />
-                </button>
-              </div>
-            ))}
+                  {renderAttachmentIcon(file)}
+                  <span className="font-medium truncate max-w-[130px] sm:max-w-[170px]">{file.name}</span>
+                  <span className="text-[11px] font-mono tabular-nums text-[#8A8A84] dark:text-[#777A80]">
+                    {detailText}
+                  </span>
+                  {hasWarning && (
+                    <AlertTriangle
+                      className="w-3 h-3 text-amber-500 shrink-0"
+                      aria-label={file.partialNote || 'Partially extracted'}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setAttachedFiles(prev => prev.filter((_, i) => i !== idx))}
+                    className="hover:text-rose-500 p-0.5 ml-0.5 cursor-pointer"
+                    aria-label={`Remove ${file.name}`}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
 
@@ -309,8 +414,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="w-9 h-9 rounded-[11px] text-[#5C5C57] dark:text-[#A4A4A0] hover:text-[#18181A] dark:hover:text-[#F3F3F0] hover:bg-black/[0.05] dark:hover:bg-white/[0.06] flex items-center justify-center transition-colors cursor-pointer shrink-0"
-              title="Attach text or code file"
+              disabled={isGenerating || isParsingFiles}
+              className="w-9 h-9 rounded-[11px] text-[#5C5C57] dark:text-[#A4A4A0] hover:text-[#18181A] dark:hover:text-[#F3F3F0] hover:bg-black/[0.05] dark:hover:bg-white/[0.06] flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-40"
+              title="Attach PDF, Word, Excel, PowerPoint, text, or code file"
               aria-label="Attach file"
             >
               <Paperclip className="w-4 h-4" />

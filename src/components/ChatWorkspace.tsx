@@ -1035,29 +1035,37 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
           ) : (
             /* Active Message Thread with generous bottom clearance above composer */
             <div className="pt-2 pb-10 sm:pb-14">
-              {activeConversation.messages.map((msg, index) => {
-                const isLastAssistant =
-                  msg.role === 'assistant' &&
-                  index === activeConversation.messages.length - 1;
-
-                return (
-                  <MessageItem
-                    key={msg.id}
-                    message={msg}
-                    userId={userId}
-                    conversationId={activeConversation.id}
-                    isStreaming={isLastAssistant && isGenerating}
-                    onRegenerate={handleRegenerate}
-                    canRegenerate={isLastAssistant && !isGenerating}
-                    onSendMessage={prompt => handleSendMessage(prompt, false)}
-                    onWidgetAction={(event: WidgetActionEvent) => {
-                      if (!validateWidgetActionEvent(event)) return;
-                      handleSendMessage(formatWidgetActionMessage(event), false);
-                    }}
-                    globalShowWork={showWork}
-                  />
+              {(() => {
+                const conversationUploadedFilenames = Array.from(
+                  new Set(
+                    activeConversation.messages.flatMap(m => (m.attachments || []).map(a => a.name))
+                  )
                 );
-              })}
+                return activeConversation.messages.map((msg, index) => {
+                  const isLastAssistant =
+                    msg.role === 'assistant' &&
+                    index === activeConversation.messages.length - 1;
+
+                  return (
+                    <MessageItem
+                      key={msg.id}
+                      message={msg}
+                      userId={userId}
+                      conversationId={activeConversation.id}
+                      isStreaming={isLastAssistant && isGenerating}
+                      onRegenerate={handleRegenerate}
+                      canRegenerate={isLastAssistant && !isGenerating}
+                      onSendMessage={prompt => handleSendMessage(prompt, false)}
+                      onWidgetAction={(event: WidgetActionEvent) => {
+                        if (!validateWidgetActionEvent(event)) return;
+                        handleSendMessage(formatWidgetActionMessage(event), false);
+                      }}
+                      globalShowWork={showWork}
+                      uploadedFilenames={conversationUploadedFilenames}
+                    />
+                  );
+                });
+              })()}
               <div ref={messagesEndRef} className="h-2" />
             </div>
           )}

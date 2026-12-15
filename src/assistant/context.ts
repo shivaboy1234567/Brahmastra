@@ -12,15 +12,18 @@ export interface BuiltConversationContext {
   droppedCount: number;
   summarizedTurns: number;
   preservedAttachmentNames: string[];
+  activeFiles: AttachedFilePayload[];
 }
 
-const DEFAULT_MAX_CONTEXT_CHARS = 28_000;
+const DEFAULT_MAX_CONTEXT_CHARS = 38_000;
 const DEFAULT_MAX_RECENT_MESSAGES = 14;
+const MAX_PRESERVED_CONVERSATION_FILES = 5;
 
 /**
  * Builds a bounded, context-preserving message list for inference.
- * Keeps the opening topic anchor and a compact digest of skipped middle turns
- * instead of blindly discarding history beyond a fixed slice.
+ * Keeps the opening topic anchor, a compact digest of skipped middle turns,
+ * and preserves uploaded files (including multi-turn historical files for comparison
+ * and follow-up Q&A) with query-targeted chunk retrieval.
  */
 export function buildConversationContext(
   history: ContextMessageInput[],
@@ -36,12 +39,34 @@ export function buildConversationContext(
       droppedCount: 0,
       summarizedTurns: 0,
       preservedAttachmentNames: [],
+      activeFiles: [],
     };
   }
 
-  const preservedAttachmentNames = new Set<string>(currentAttachments.map(f => f.name));
+  const latestUserQuery =
+    [...history].reverse().find(m => m.role === 'user')?.content || '';
 
-  // Find most recent historical message with attachments (in case user asks follow-up questions)
+  // Collect all distinct files uploaded across the conversation (newest first, up to 5)
+  const fileByName = new Map<string, { file: AttachedFilePayload; msgIndex: number }>();
+  for (let i = history.length - 1; i >= 0; i--) {
+    const atts = history[i].attachments;
+    if (!atts || atts.length === 0) continue;
+    for (const att of atts) {
+      if (!fileByName.has(att.name) && fileByName.size < MAX_PRESERVED_CONVERSATION_FILES) {
+        fileByName.set(att.name, { file: att, msgIndex: i });
+      }
+    }
+  }
+
+  // Current turn attachments take precedence for identical names
+  for (const att of currentAttachments) {
+    fileByName.set(att.name, { file: att, msgIndex: history.length - 1 });
+  }
+
+  const activeFiles = Array.from(fileByName.values()).map(v => v.file);
+  const preservedAttachmentNames = activeFiles.map(f => f.name);
+
+  // Track which message indices hold the most recent copy of preserved historical files
   let latestHistoricalAttachmentIdx = -1;
   if (currentAttachments.length === 0) {
     for (let i = history.length - 1; i >= 0; i--) {
@@ -54,23 +79,26 @@ export function buildConversationContext(
 
   const renderMessageContent = (msg: ContextMessageInput, index: number): string => {
     const isLastMessage = index === history.length - 1;
-    let text = msg.content.trim();
+    const text = msg.content.trim();
 
     if (isLastMessage && currentAttachments.length > 0) {
-      return `${text}${formatAttachmentsForPrompt(currentAttachments)}`;
+      // Combine current attachments with earlier files if comparing across turns
+      const combined = [...currentAttachments];
+      for (const f of activeFiles) {
+        if (!combined.some(c => c.name === f.name)) {
+          combined.push(f);
+        }
+      }
+      return `${text}${formatAttachmentsForPrompt(combined, latestUserQuery)}`;
     }
 
     if (msg.attachments && msg.attachments.length > 0) {
-      for (const att of msg.attachments) {
-        preservedAttachmentNames.add(att.name);
-      }
-
       if (index === latestHistoricalAttachmentIdx) {
-        return `${text}${formatAttachmentsForPrompt(msg.attachments)}`;
+        return `${text}${formatAttachmentsForPrompt(activeFiles, latestUserQuery)}`;
       }
 
       const summaryList = msg.attachments
-        .map(f => `${f.name} (${summarizeFileStructure(f)})`)
+        .map(f => `${f.name} (${f.structureSummary || summarizeFileStructure(f)})`)
         .join('; ');
       return `${text}\n\n[Previously attached files: ${summaryList}]`;
     }
@@ -100,7 +128,6 @@ export function buildConversationContext(
   const resultMessages: { role: 'user' | 'assistant' | 'system'; content: string }[] = [];
 
   if (skippedMessages.length > 0) {
-    // Preserve opening anchor if skipped and build compact digest of omitted earlier turns
     const anchor = skippedMessages[0];
     const anchorSnippet = anchor.content.replace(/\s+/g, ' ').trim().slice(0, 220);
     const middleSnippets = skippedMessages
@@ -120,13 +147,13 @@ export function buildConversationContext(
       digestLines.push(`- Subsequent turns summary:\n${middleSnippets}`);
     }
 
-    // Include latest historical uploaded file even if its turn fell outside the recent slice
-    if (latestHistoricalAttachmentIdx >= 0 && latestHistoricalAttachmentIdx < firstIncludedIndex) {
-      const attFiles = history[latestHistoricalAttachmentIdx].attachments || [];
-      for (const att of attFiles) {
-        preservedAttachmentNames.add(att.name);
-      }
-      digestLines.push(formatAttachmentsForPrompt(attFiles));
+    // Preserve active uploaded files even if all attachment turns fell outside recent window
+    if (
+      activeFiles.length > 0 &&
+      latestHistoricalAttachmentIdx >= 0 &&
+      latestHistoricalAttachmentIdx < firstIncludedIndex
+    ) {
+      digestLines.push(formatAttachmentsForPrompt(activeFiles, latestUserQuery));
     }
 
     resultMessages.push({
@@ -146,6 +173,7 @@ export function buildConversationContext(
     messages: resultMessages,
     droppedCount: skippedMessages.length,
     summarizedTurns: skippedMessages.length,
-    preservedAttachmentNames: Array.from(preservedAttachmentNames),
+    preservedAttachmentNames,
+    activeFiles,
   };
 }

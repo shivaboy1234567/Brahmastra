@@ -11,40 +11,50 @@ export const progressiveExplanationSkill: SkillDefinition = {
   schemaExample: {
     type: 'progressive',
     title: 'Transformer Self-Attention Mechanism',
+    subtitle: 'Interactive step-by-step conceptual breakdown',
+    appearance: {
+      palette: 'violet',
+      preset: 'editorial',
+      size: 'standard',
+      density: 'comfortable',
+    },
     steps: [
       {
-        stepNumber: 1,
         title: 'Input Projection (Q, K, V)',
-        content: 'The input embedding vectors are multiplied by learned weight matrices to produce Query (Q), Key (K), and Value (V) representations.'
+        summary: 'Embeddings are projected into Query, Key, and Value vectors.',
+        detail: 'The input embedding vectors are multiplied by learned weight matrices to produce Query (Q), Key (K), and Value (V) representations.',
+        takeaways: ['Queries express what a token looks for', 'Keys advertise what a token contains'],
       },
       {
-        stepNumber: 2,
         title: 'Dot-Product Attention Score',
-        content: 'Matrix multiplication of Q and K transposed yields raw alignment scores, reflecting how strongly each token attends to every other token.'
+        summary: 'Alignment scores measure token-to-token relevance.',
+        detail: 'Matrix multiplication of Q and K transposed yields raw alignment scores, reflecting how strongly each token attends to every other token.',
       },
       {
-        stepNumber: 3,
         title: 'Softmax Normalization',
-        content: 'Scores are scaled by 1/sqrt(d_k) and passed through softmax to generate probability distribution weights that sum to 1.0.'
+        summary: 'Scaled scores become attention weights summing to 1.0.',
+        detail: 'Scores are scaled by 1/sqrt(d_k) and passed through softmax to generate probability distribution weights that sum to 1.0.',
       },
       {
-        stepNumber: 4,
         title: 'Weighted Value Aggregation',
-        content: 'The softmax weights multiply the Value (V) vectors, synthesizing context-aware embeddings enriched by full sentence context.'
-      }
-    ]
+        summary: 'Attention weights blend Value vectors into context-rich outputs.',
+        detail: 'The softmax weights multiply the Value (V) vectors, synthesizing context-aware embeddings enriched by full sentence context.',
+      },
+    ],
   },
   systemPromptInstructions: `
 ### SKILL: Progressive Live Explanation (type: "progressive")
 - When user asks to explain a complex mechanism, algorithm, mathematical concept, or step-by-step process, generate a progressive walkthrough card.
+- Use \`preset: "editorial"\` with an approachable palette (\`"violet"\`, \`"forest"\`, or \`"warm"\`) for educational explanations.
 - Format strictly as a valid json codeblock with \`\`\`widget tag:
 \`\`\`widget
 {
   "type": "progressive",
   "title": "<Concise descriptive title>",
+  "appearance": { "palette": "violet", "preset": "editorial" },
   "steps": [
-    { "stepNumber": 1, "title": "First Step Title", "content": "Clear, concise explanation of this step." },
-    { "stepNumber": 2, "title": "Second Step Title", "content": "Clear, concise explanation of this step." }
+    { "title": "First Step Title", "summary": "1-sentence overview", "detail": "Clear, deeper explanation of this step.", "takeaways": ["Key point"] },
+    { "title": "Second Step Title", "summary": "1-sentence overview", "detail": "Clear, deeper explanation of this step." }
   ]
 }
 \`\`\`
@@ -56,5 +66,5 @@ export const progressiveExplanationSkill: SkillDefinition = {
       Array.isArray(payload.steps) &&
       payload.steps.length > 0
     );
-  }
+  },
 };

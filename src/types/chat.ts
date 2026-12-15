@@ -26,6 +26,7 @@ export type ActivityType =
   | 'model_select'
   | 'search'
   | 'file_inspect'
+  | 'file_output'
   | 'tool_call'
   | 'code_verify'
   | 'widget_prep'
@@ -45,6 +46,34 @@ export interface ActivityEvent {
   logs?: string[];
 }
 
+export type AttachedFileCategory =
+  | 'document'
+  | 'spreadsheet'
+  | 'presentation'
+  | 'code'
+  | 'data'
+  | 'text';
+
+export interface ExtractedFileChunk {
+  id: string;
+  sourceRef: string;
+  title?: string;
+  index: number;
+  text: string;
+  charCount: number;
+  keywords?: string[];
+}
+
+export interface AttachedFileMetadata {
+  pageCount?: number;
+  extractedPages?: number;
+  sheetNames?: string[];
+  headings?: string[];
+  slideCount?: number;
+  statsSummary?: string;
+  warnings?: string[];
+}
+
 export interface AttachedFilePayload {
   id: string;
   name: string;
@@ -52,9 +81,14 @@ export interface AttachedFilePayload {
   mimeType: string;
   sizeBytes: number;
   sizeLabel: string;
+  category?: AttachedFileCategory;
   content: string;
   lineCount: number;
   truncated?: boolean;
+  partialNote?: string;
+  structureSummary?: string;
+  metadata?: AttachedFileMetadata;
+  chunks?: ExtractedFileChunk[];
 }
 
 export interface ChatMessage {

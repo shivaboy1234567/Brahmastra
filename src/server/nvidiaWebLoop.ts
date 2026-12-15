@@ -73,6 +73,7 @@ interface ParsedRoundOutcome {
   toolCalls: OpenAiToolCallPayload[];
   streamTimedOut: boolean;
   hasEmittedWidgetActivity: boolean;
+  hasEmittedFileOutputActivity: boolean;
 }
 
 function buildSearchGroundingAddendum(sources: SearchSource[], warningNote?: string): string {
@@ -170,11 +171,14 @@ async function readNvidiaRoundStream(params: {
   streamIdleTimeoutMs: number;
   streamState: ReturnType<typeof createReasoningStreamState>;
   hasEmittedWidgetActivity: boolean;
+  hasEmittedFileOutputActivity: boolean;
   onWidgetDetected: () => void;
+  onFileOutputDetected: () => void;
   onChunk: (text: string) => void;
 }): Promise<ParsedRoundOutcome> {
   const { response, abortSignal, streamIdleTimeoutMs, streamState } = params;
   let hasEmittedWidgetActivity = params.hasEmittedWidgetActivity;
+  let hasEmittedFileOutputActivity = params.hasEmittedFileOutputActivity;
 
   const contentType = (response.headers.get('content-type') || '').toLowerCase();
   const toolCallAccum = new Map<
@@ -192,6 +196,14 @@ async function readNvidiaRoundStream(params: {
     ) {
       hasEmittedWidgetActivity = true;
       params.onWidgetDetected();
+    }
+    if (
+      !hasEmittedFileOutputActivity &&
+      (streamState.accumulatedContent.includes('```file') ||
+        streamState.accumulatedContent.includes('```artifact'))
+    ) {
+      hasEmittedFileOutputActivity = true;
+      params.onFileOutputDetected();
     }
     params.onChunk(text);
   };
@@ -353,6 +365,7 @@ async function readNvidiaRoundStream(params: {
         toolCalls: [],
         streamTimedOut: true,
         hasEmittedWidgetActivity,
+        hasEmittedFileOutputActivity,
       };
     }
   }
@@ -374,6 +387,7 @@ async function readNvidiaRoundStream(params: {
     toolCalls,
     streamTimedOut: false,
     hasEmittedWidgetActivity,
+    hasEmittedFileOutputActivity,
   };
 }
 
@@ -607,6 +621,7 @@ export async function runNvidiaChatWithWebTool(
   }
 
   let hasEmittedWidgetActivity = false;
+  let hasEmittedFileOutputActivity = false;
   const maxToolRounds = 4;
 
   try {
@@ -744,6 +759,7 @@ export async function runNvidiaChatWithWebTool(
         streamIdleTimeoutMs,
         streamState: roundStreamState,
         hasEmittedWidgetActivity,
+        hasEmittedFileOutputActivity,
         onWidgetDetected: () => {
           hasEmittedWidgetActivity = true;
           const widgetStart = Date.now();
@@ -759,10 +775,26 @@ export async function runNvidiaChatWithWebTool(
             resultSummary: 'Interactive component streamed',
           });
         },
+        onFileOutputDetected: () => {
+          hasEmittedFileOutputActivity = true;
+          const outStart = Date.now();
+          callbacks.onActivity({
+            id: `act_file_out_${outStart}`,
+            type: 'file_output',
+            title: 'Preparing downloadable output',
+            detail: 'Generating validated file artifact block',
+            status: 'completed',
+            startTime: outStart,
+            completedTime: outStart + 1,
+            durationMs: 1,
+            resultSummary: 'Downloadable file card streamed',
+          });
+        },
         onChunk: callbacks.onChunk,
       });
 
       hasEmittedWidgetActivity = outcome.hasEmittedWidgetActivity;
+      hasEmittedFileOutputActivity = outcome.hasEmittedFileOutputActivity;
 
       if (outcome.streamTimedOut) {
         const streamTimeoutSec = Math.round(streamIdleTimeoutMs / 1000);

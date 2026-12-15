@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Maximize2,
@@ -10,13 +10,15 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { DiagramWidgetData } from '../../lib/widgets/types.ts';
+import { hexToRgba, resolveWidgetAppearance } from '../../lib/widgets/appearance.ts';
 import {
-  WIDGET_BTN_PRIMARY,
   WIDGET_BTN_SECONDARY,
-  WIDGET_CARD_CLASS,
-  WIDGET_FOOTER_CLASS,
+  WidgetCard,
   WidgetEmptyState,
+  WidgetFooter,
   WidgetHeader,
+  WidgetPrimaryButton,
+  useDarkMode,
 } from './WidgetShell.tsx';
 import type { WidgetRuntimeContextProps } from './widgetProps.ts';
 
@@ -25,6 +27,8 @@ interface Props extends WidgetRuntimeContextProps {
 }
 
 export const DiagramWidget: React.FC<Props> = ({ widget }) => {
+  const isDark = useDarkMode();
+  const theme = useMemo(() => resolveWidgetAppearance(widget.appearance, isDark), [widget.appearance, isDark]);
   const steps = widget.steps;
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -57,8 +61,9 @@ export const DiagramWidget: React.FC<Props> = ({ widget }) => {
 
   if (steps.length === 0) {
     return (
-      <div className={WIDGET_CARD_CLASS}>
+      <WidgetCard appearance={widget.appearance}>
         <WidgetHeader
+          appearance={widget.appearance}
           icon={<Network className="w-4 h-4" />}
           title={widget.title || 'Interactive Diagram'}
           subtitle={widget.subtitle}
@@ -67,13 +72,14 @@ export const DiagramWidget: React.FC<Props> = ({ widget }) => {
           title="No diagram nodes provided"
           description="Ask Brahmāstra to include architecture stages or steps to visualize the flow."
         />
-      </div>
+      </WidgetCard>
     );
   }
 
   return (
-    <div className={WIDGET_CARD_CLASS}>
+    <WidgetCard appearance={widget.appearance}>
       <WidgetHeader
+        appearance={widget.appearance}
         icon={<Network className="w-4 h-4" />}
         title={widget.title || 'Interactive Architecture Diagram'}
         subtitle={widget.subtitle}
@@ -125,7 +131,7 @@ export const DiagramWidget: React.FC<Props> = ({ widget }) => {
 
       {/* Interactive Pan/Zoom Node Canvas */}
       <div
-        className="p-4 bg-stone-50/60 dark:bg-stone-950/40 overflow-hidden cursor-grab active:cursor-grabbing select-none border-b border-[var(--border-hairline)]"
+        className={`${theme.densityTokens.bodyPad} bg-[#F6F5F0]/55 dark:bg-[#141518]/65 overflow-hidden cursor-grab active:cursor-grabbing select-none border-b border-[var(--border-hairline)]`}
         onPointerDown={e => setDragOrigin({ x: e.clientX - pan.x, y: e.clientY - pan.y })}
         onPointerMove={e => {
           if (!dragOrigin) return;
@@ -135,7 +141,7 @@ export const DiagramWidget: React.FC<Props> = ({ widget }) => {
         onPointerLeave={() => setDragOrigin(null)}
       >
         <div
-          className="flex flex-wrap sm:flex-nowrap items-center gap-2 transition-transform duration-150 origin-center"
+          className={`flex flex-wrap sm:flex-nowrap items-center ${theme.densityTokens.gridGap} transition-transform duration-150 origin-center`}
           style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
         >
           {steps.map((node, index) => {
@@ -152,17 +158,31 @@ export const DiagramWidget: React.FC<Props> = ({ widget }) => {
                     setIsPlaying(false);
                     setSelectedIndex(index);
                   }}
-                  className={`flex-1 min-w-[130px] p-3 rounded-xl border text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                  style={
                     isActive
-                      ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-400 shadow-xs ring-1 ring-amber-400/40'
+                      ? {
+                          borderColor: theme.accentColor,
+                          backgroundColor: theme.accentSoft,
+                          boxShadow: `0 0 0 1px ${hexToRgba(theme.accentColor, 0.35)}`,
+                        }
                       : isConnected
-                        ? 'bg-white dark:bg-stone-900 border-amber-300/70 dark:border-amber-700/60'
-                        : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-800 hover:border-stone-300 dark:hover:border-stone-700'
+                        ? { borderColor: theme.accentBorder }
+                        : undefined
+                  }
+                  className={`flex-1 min-w-[130px] p-3 rounded-xl border text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E] ${
+                    isActive
+                      ? ''
+                      : 'bm-card border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1 mb-1">
-                    <span className="text-[11px] font-mono tabular-nums text-stone-400">
-                      0{index + 1}
+                    <span
+                      className="text-[11px] font-mono tabular-nums font-medium"
+                      style={isActive ? { color: theme.accentColor } : undefined}
+                    >
+                      <span className={isActive ? '' : 'text-[#8A8A84] dark:text-[#777A80]'}>
+                        0{index + 1}
+                      </span>
                     </span>
                     {node.latency && (
                       <span className="text-[11px] font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
@@ -170,17 +190,17 @@ export const DiagramWidget: React.FC<Props> = ({ widget }) => {
                       </span>
                     )}
                   </div>
-                  <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 truncate">
+                  <p className="text-xs font-semibold text-[#18181A] dark:text-[#F3F3F0] truncate">
                     {node.label}
                   </p>
                   {node.role && (
-                    <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate mt-0.5">
+                    <p className="text-[11px] text-[#5C5C57] dark:text-[#A4A4A0] truncate mt-0.5">
                       {node.role}
                     </p>
                   )}
                 </button>
                 {index < steps.length - 1 && (
-                  <ArrowRight className="w-4 h-4 text-stone-400 shrink-0 hidden sm:block" />
+                  <ArrowRight className="w-4 h-4 text-[#8A8A84] dark:text-[#777A80] shrink-0 hidden sm:block" />
                 )}
               </React.Fragment>
             );
@@ -190,34 +210,34 @@ export const DiagramWidget: React.FC<Props> = ({ widget }) => {
 
       {/* Node Inspector Details */}
       {activeNode && (
-        <div className="p-4 space-y-2">
+        <div className={`${theme.densityTokens.bodyPad} space-y-2`}>
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div>
-              <h5 className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+              <h5 className="text-xs font-semibold text-[#18181A] dark:text-[#F3F3F0]">
                 {activeNode.label}
                 {activeNode.role ? ` — ${activeNode.role}` : ''}
               </h5>
               {activeNode.status && (
-                <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5 tabular-nums">
-                  Status: <span className="font-medium text-stone-700 dark:text-stone-300">{activeNode.status}</span>
+                <p className="text-[11px] text-[#5C5C57] dark:text-[#A4A4A0] mt-0.5 tabular-nums">
+                  Status: <span className="font-medium text-[#18181A] dark:text-[#F3F3F0]">{activeNode.status}</span>
                   {activeNode.latency ? ` · Latency: ${activeNode.latency}` : ''}
                 </p>
               )}
             </div>
             {activeNode.connectsTo && activeNode.connectsTo.length > 0 && (
-              <span className="text-[11px] font-mono text-stone-500 dark:text-stone-400">
+              <span className="text-[11px] font-mono text-[#5C5C57] dark:text-[#A4A4A0]">
                 → {activeNode.connectsTo.join(', ')}
               </span>
             )}
           </div>
-          <p className="text-xs text-stone-700 dark:text-stone-300 leading-relaxed">
+          <p className="text-xs text-[#5C5C57] dark:text-[#A4A4A0] leading-relaxed">
             {activeNode.detail}
           </p>
         </div>
       )}
 
       {/* Playback Controls */}
-      <div className={WIDGET_FOOTER_CLASS}>
+      <WidgetFooter appearance={widget.appearance}>
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -243,8 +263,9 @@ export const DiagramWidget: React.FC<Props> = ({ widget }) => {
           </button>
         </div>
 
-        <button
+        <WidgetPrimaryButton
           type="button"
+          appearance={widget.appearance}
           onClick={() => {
             if (isPlaying) {
               setIsPlaying(false);
@@ -253,12 +274,11 @@ export const DiagramWidget: React.FC<Props> = ({ widget }) => {
               setIsPlaying(true);
             }
           }}
-          className={WIDGET_BTN_PRIMARY}
         >
           {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
           <span>{isPlaying ? 'Pause flow' : 'Play flow'}</span>
-        </button>
-      </div>
-    </div>
+        </WidgetPrimaryButton>
+      </WidgetFooter>
+    </WidgetCard>
   );
 };

@@ -9,16 +9,18 @@ import {
   Send,
   Shuffle,
 } from 'lucide-react';
+import { resolveWidgetAppearance } from '../../lib/widgets/appearance.ts';
 import type { FlashcardItemData, FlashcardWidgetData } from '../../lib/widgets/types.ts';
 import { clearWidgetState, loadWidgetState, saveWidgetState } from '../../lib/widgets/persistence.ts';
 import {
-  WIDGET_BTN_PRIMARY,
   WIDGET_BTN_SECONDARY,
-  WIDGET_CARD_CLASS,
-  WIDGET_FOOTER_CLASS,
   WIDGET_INPUT_CLASS,
+  WidgetCard,
   WidgetEmptyState,
+  WidgetFooter,
   WidgetHeader,
+  WidgetPrimaryButton,
+  useDarkMode,
 } from './WidgetShell.tsx';
 import type { WidgetRuntimeContextProps } from './widgetProps.ts';
 
@@ -34,6 +36,9 @@ export const FlashcardWidget: React.FC<Props> = ({
   widgetId,
   onEmitAction,
 }) => {
+  const isDark = useDarkMode();
+  const theme = useMemo(() => resolveWidgetAppearance(widget.appearance, isDark), [widget.appearance, isDark]);
+
   const persisted = useMemo(() => {
     if (!widget.persistState) return null;
     return loadWidgetState<{ statuses: Record<string, CardStatus> }>(storageKey);
@@ -106,8 +111,9 @@ export const FlashcardWidget: React.FC<Props> = ({
 
   if (widget.cards.length === 0) {
     return (
-      <div className={WIDGET_CARD_CLASS}>
+      <WidgetCard appearance={widget.appearance}>
         <WidgetHeader
+          appearance={widget.appearance}
           icon={<BookOpen className="w-4 h-4" />}
           title={widget.title || 'Flashcards'}
           subtitle={widget.subtitle}
@@ -116,13 +122,16 @@ export const FlashcardWidget: React.FC<Props> = ({
           title="No flashcards provided"
           description="Ask Brahmāstra to generate front/back study flashcards to review concepts."
         />
-      </div>
+      </WidgetCard>
     );
   }
 
+  const masteryPct = Math.round((counts.learned / Math.max(1, counts.total)) * 100);
+
   return (
-    <div className={WIDGET_CARD_CLASS}>
+    <WidgetCard appearance={widget.appearance}>
       <WidgetHeader
+        appearance={widget.appearance}
         icon={<BookOpen className="w-4 h-4" />}
         title={widget.title || 'Study Flashcards'}
         subtitle={widget.subtitle}
@@ -156,10 +165,13 @@ export const FlashcardWidget: React.FC<Props> = ({
       />
 
       {/* Mastery Bar */}
-      <div className="h-1.5 w-full bg-stone-100 dark:bg-stone-800 overflow-hidden">
+      <div className="h-1.5 w-full bg-[#F6F5F0] dark:bg-[#24262A] overflow-hidden">
         <div
-          className="h-full bg-emerald-500 transition-all duration-300"
-          style={{ width: `${Math.round((counts.learned / Math.max(1, counts.total)) * 100)}%` }}
+          className="h-full transition-all duration-300"
+          style={{
+            width: `${masteryPct}%`,
+            backgroundColor: masteryPct === 100 ? '#10b981' : theme.accentColor,
+          }}
         />
       </div>
 
@@ -171,8 +183,8 @@ export const FlashcardWidget: React.FC<Props> = ({
           onAction={() => setFilterMode('all')}
         />
       ) : (
-        <div className="p-4 space-y-3">
-          <div className="flex items-center justify-between text-[11px] tabular-nums text-stone-500 dark:text-stone-400">
+        <div className={`${theme.densityTokens.bodyPad} ${theme.densityTokens.rowGap}`}>
+          <div className="flex items-center justify-between text-[11px] tabular-nums text-[#8A8A84] dark:text-[#777A80]">
             <span>
               Card {safeIndex + 1} of {visibleDeck.length}
               {activeCard.category ? ` · ${activeCard.category}` : ''}
@@ -190,16 +202,29 @@ export const FlashcardWidget: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => setIsFlipped(prev => !prev)}
-            className={`w-full min-h-[170px] p-6 rounded-2xl border transition-all flex flex-col items-center justify-center text-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+            style={
               isFlipped
-                ? 'bg-amber-50/50 dark:bg-amber-950/20 border-amber-400/70'
-                : 'bm-surface-subtle hover:border-amber-400/70'
+                ? {
+                    backgroundColor: theme.accentSoft,
+                    borderColor: theme.accentBorder,
+                  }
+                : undefined
+            }
+            className={`w-full min-h-[172px] p-6 rounded-2xl border transition-all flex flex-col items-center justify-center text-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E] ${
+              isFlipped
+                ? ''
+                : 'bm-surface-subtle hover:border-[var(--border-strong)]'
             }`}
           >
-            <span className="text-[11px] uppercase tracking-wider text-stone-400 font-medium">
-              {isFlipped ? 'Answer · click to flip' : 'Prompt · click to reveal'}
+            <span
+              className="text-[11px] uppercase tracking-wider font-medium"
+              style={isFlipped ? { color: theme.accentColor } : undefined}
+            >
+              <span className={isFlipped ? '' : 'text-[#8A8A84] dark:text-[#777A80]'}>
+                {isFlipped ? 'Answer · click to flip' : 'Prompt · click to reveal'}
+              </span>
             </span>
-            <p className="text-sm font-medium text-stone-900 dark:text-stone-100 leading-relaxed max-w-lg">
+            <p className="text-sm font-medium text-[#18181A] dark:text-[#F3F3F0] leading-relaxed max-w-lg">
               {isFlipped ? activeCard.back : activeCard.front}
             </p>
           </button>
@@ -209,13 +234,13 @@ export const FlashcardWidget: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => setShowHint(prev => !prev)}
-                className="inline-flex items-center gap-1 text-stone-500 hover:text-amber-600 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                className="inline-flex items-center gap-1 text-[#5C5C57] dark:text-[#A4A4A0] hover:text-[#18181A] dark:hover:text-[#F3F3F0] cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E]"
               >
                 <HelpCircle className="w-3.5 h-3.5" />
                 <span>{showHint ? 'Hide hint' : 'Show hint'}</span>
               </button>
               {showHint && (
-                <span className="text-stone-600 dark:text-stone-300 italic">{activeCard.hint}</span>
+                <span className="text-[#5C5C57] dark:text-[#A4A4A0] italic">{activeCard.hint}</span>
               )}
             </div>
           )}
@@ -258,21 +283,21 @@ export const FlashcardWidget: React.FC<Props> = ({
               >
                 <span>Needs review</span>
               </button>
-              <button
+              <WidgetPrimaryButton
                 type="button"
+                appearance={widget.appearance}
                 onClick={() => markCard('learned')}
-                className={WIDGET_BTN_PRIMARY}
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>Learned</span>
-              </button>
+              </WidgetPrimaryButton>
             </div>
           </div>
         </div>
       )}
 
-      <div className={WIDGET_FOOTER_CLASS}>
-        <span className="text-[11px] tabular-nums text-stone-500 dark:text-stone-400">
+      <WidgetFooter appearance={widget.appearance}>
+        <span className="text-[11px] tabular-nums text-[#8A8A84] dark:text-[#777A80]">
           {counts.learned} learned · {counts.review} marked for review
         </span>
         <button
@@ -291,7 +316,7 @@ export const FlashcardWidget: React.FC<Props> = ({
           <Send className="w-3.5 h-3.5" />
           <span>Drill remaining</span>
         </button>
-      </div>
-    </div>
+      </WidgetFooter>
+    </WidgetCard>
   );
 };

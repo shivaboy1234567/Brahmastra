@@ -11,38 +11,63 @@ export const diagramMakerSkill: SkillDefinition = {
   schemaExample: {
     type: 'diagram',
     title: 'OAuth 2.0 PKCE Authorization Lifecycle',
-    nodes: [
-      { id: 'client', label: 'Client App', role: 'SPA / Mobile', icon: 'monitor' },
-      { id: 'gateway', label: 'API Gateway', role: 'Reverse Proxy', icon: 'server' },
-      { id: 'auth_server', label: 'Auth0 / Okta', role: 'IdP Token Authority', icon: 'shield' },
-      { id: 'resource_api', label: 'Resource API', role: 'Backend Services', icon: 'database' }
-    ],
+    subtitle: 'Secure browser-to-API token exchange',
+    appearance: {
+      palette: 'ocean',
+      preset: 'dashboard',
+      size: 'wide',
+      density: 'comfortable',
+    },
     steps: [
-      { from: 'client', to: 'gateway', action: '1. Initiate login challenge', detail: 'Sends code_challenge & client_id' },
-      { from: 'gateway', to: 'auth_server', action: '2. Redirect to authorization server', detail: 'User enters credentials and consents' },
-      { from: 'auth_server', to: 'client', action: '3. Return authorization code', detail: 'One-time code returned via redirect URI' },
-      { from: 'client', to: 'auth_server', action: '4. Exchange code + verifier for JWT', detail: 'PKCE verification ensures safe token delivery' },
-      { from: 'client', to: 'resource_api', action: '5. Access API with Bearer token', detail: 'Authorized data response' }
-    ]
+      {
+        id: 'client',
+        label: 'Client App',
+        role: 'SPA / Mobile',
+        status: 'ready',
+        detail: 'Generates code_verifier and code_challenge before initiating login.',
+        connectsTo: ['gateway'],
+      },
+      {
+        id: 'gateway',
+        label: 'API Gateway',
+        role: 'Reverse Proxy',
+        latency: '8ms',
+        detail: 'Routes auth redirects and enforces TLS & rate limits.',
+        connectsTo: ['auth_server'],
+      },
+      {
+        id: 'auth_server',
+        label: 'Authorization Server',
+        role: 'IdP Token Authority',
+        latency: '42ms',
+        detail: 'Authenticates user and issues short-lived one-time authorization code.',
+        connectsTo: ['resource_api'],
+      },
+      {
+        id: 'resource_api',
+        label: 'Resource API',
+        role: 'Backend Services',
+        latency: '14ms',
+        detail: 'Validates JWT signature and serves authorized user data.',
+      },
+    ],
   },
   systemPromptInstructions: `
 ### SKILL: Interactive Diagram Maker (type: "diagram")
 - When user asks to visualize architecture, request lifecycle, data flow, pipeline, or protocol sequence, output an interactive diagram widget.
+- Choose \`appearance.size: "wide"\` when 4+ nodes appear in sequence, and pair technical flows with \`"ocean"\` or \`"monochrome"\` palettes (or \`"forest"\`/\`"violet"\` for educational flows).
 - Format strictly as a valid json codeblock with \`\`\`widget tag:
 \`\`\`widget
 {
   "type": "diagram",
   "title": "<Concise diagram title>",
-  "nodes": [
-    { "id": "client", "label": "Client App", "role": "Frontend", "icon": "monitor" },
-    { "id": "api", "label": "API Server", "role": "Backend", "icon": "server" }
-  ],
+  "appearance": { "palette": "ocean", "preset": "dashboard", "size": "wide" },
   "steps": [
-    { "from": "client", "to": "api", "action": "POST /api/v1/query", "detail": "Sends query with auth token" }
+    { "id": "client", "label": "Client App", "role": "Frontend", "latency": "12ms", "detail": "Sends authenticated request", "connectsTo": ["api"] },
+    { "id": "api", "label": "API Server", "role": "Backend", "status": "healthy", "detail": "Processes and validates payload" }
   ]
 }
 \`\`\`
-- Valid icons for nodes: "monitor", "server", "database", "shield", "cpu", "network", "cloud".
 `,
   validatePayload: (payload: any): boolean => {
     return (
@@ -51,5 +76,5 @@ export const diagramMakerSkill: SkillDefinition = {
       Array.isArray(payload.steps) &&
       payload.steps.length > 0
     );
-  }
+  },
 };

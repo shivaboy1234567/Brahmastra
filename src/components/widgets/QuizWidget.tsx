@@ -8,16 +8,18 @@ import {
   Shuffle,
   XCircle,
 } from 'lucide-react';
+import { resolveWidgetAppearance } from '../../lib/widgets/appearance.ts';
 import type { QuizQuestionData, QuizWidgetData } from '../../lib/widgets/types.ts';
 import { computeQuizScore } from '../../lib/widgets/helpers.ts';
 import { clearWidgetState, loadWidgetState, saveWidgetState } from '../../lib/widgets/persistence.ts';
 import {
-  WIDGET_BTN_PRIMARY,
   WIDGET_BTN_SECONDARY,
-  WIDGET_CARD_CLASS,
-  WIDGET_FOOTER_CLASS,
+  WidgetCard,
   WidgetEmptyState,
+  WidgetFooter,
   WidgetHeader,
+  WidgetPrimaryButton,
+  useDarkMode,
 } from './WidgetShell.tsx';
 import type { WidgetRuntimeContextProps } from './widgetProps.ts';
 
@@ -31,6 +33,9 @@ export const QuizWidget: React.FC<Props> = ({
   widgetId,
   onEmitAction,
 }) => {
+  const isDark = useDarkMode();
+  const theme = useMemo(() => resolveWidgetAppearance(widget.appearance, isDark), [widget.appearance, isDark]);
+
   const persisted = useMemo(() => {
     if (!widget.persistState) return null;
     return loadWidgetState<{
@@ -108,8 +113,9 @@ export const QuizWidget: React.FC<Props> = ({
 
   if (questions.length === 0) {
     return (
-      <div className={WIDGET_CARD_CLASS}>
+      <WidgetCard appearance={widget.appearance}>
         <WidgetHeader
+          appearance={widget.appearance}
           icon={<Award className="w-4 h-4" />}
           title={widget.title || 'Interactive Quiz'}
           subtitle={widget.subtitle}
@@ -118,13 +124,14 @@ export const QuizWidget: React.FC<Props> = ({
           title="No quiz questions provided"
           description="Ask Brahmāstra to generate multiple-choice questions to launch an interactive quiz."
         />
-      </div>
+      </WidgetCard>
     );
   }
 
   return (
-    <div className={WIDGET_CARD_CLASS}>
+    <WidgetCard appearance={widget.appearance}>
       <WidgetHeader
+        appearance={widget.appearance}
         icon={<Award className="w-4 h-4" />}
         title={widget.title || 'Interactive Quiz'}
         subtitle={widget.subtitle}
@@ -154,13 +161,13 @@ export const QuizWidget: React.FC<Props> = ({
           const qCorrect = score.perQuestion[q.id];
 
           return (
-            <div key={q.id} className="p-4 space-y-2.5">
+            <div key={q.id} className={`${theme.densityTokens.bodyPad} space-y-2.5`}>
               <div className="flex items-start justify-between gap-2">
-                <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 leading-snug">
-                  <span className="tabular-nums text-stone-400 mr-1.5">{qIdx + 1}.</span>
+                <p className="text-xs font-semibold text-[#18181A] dark:text-[#F3F3F0] leading-snug">
+                  <span className="tabular-nums text-[#8A8A84] dark:text-[#777A80] mr-1.5">{qIdx + 1}.</span>
                   {q.question}
                   {q.isMultiSelect && (
-                    <span className="ml-2 text-[11px] font-normal text-stone-400">
+                    <span className="ml-2 text-[11px] font-normal text-[#8A8A84] dark:text-[#777A80]">
                       (Select all that apply)
                     </span>
                   )}
@@ -179,29 +186,41 @@ export const QuizWidget: React.FC<Props> = ({
               <div className="space-y-1.5">
                 {q.options.map(opt => {
                   const isSel = selected.includes(opt.id);
+                  const customSelStyle =
+                    !isRevealed && isSel
+                      ? { backgroundColor: theme.accentSoft, borderColor: theme.accentColor }
+                      : undefined;
                   return (
                     <button
                       key={opt.id}
                       type="button"
                       disabled={submitted}
                       onClick={() => toggleOption(q, opt.id)}
-                      className={`w-full px-3 py-2.5 rounded-xl border text-left text-xs flex items-center gap-2.5 transition-colors cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                      style={customSelStyle}
+                      className={`w-full px-3 py-2.5 rounded-xl border text-left text-xs flex items-center gap-2.5 transition-colors cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E] ${
                         isRevealed
                           ? opt.isCorrect
-                            ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-400 text-stone-900 dark:text-stone-100'
+                            ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-400 text-[#18181A] dark:text-[#F3F3F0]'
                             : isSel
-                              ? 'bg-rose-50/80 dark:bg-rose-950/30 border-rose-400 text-stone-900 dark:text-stone-100'
-                              : 'border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-400'
+                              ? 'bg-rose-50/80 dark:bg-rose-950/30 border-rose-400 text-[#18181A] dark:text-[#F3F3F0]'
+                              : 'border-[var(--border-hairline)] text-[#8A8A84] dark:text-[#777A80]'
                           : isSel
-                            ? 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-400 text-stone-900 dark:text-stone-100'
-                            : 'border-stone-200 dark:border-stone-800 hover:border-stone-300 dark:hover:border-stone-700 text-stone-800 dark:text-stone-200'
+                            ? 'text-[#18181A] dark:text-[#F3F3F0]'
+                            : 'border-[var(--border-hairline)] hover:border-[var(--border-strong)] text-[#18181A] dark:text-[#F3F3F0]'
                       }`}
                     >
                       <span
-                        className={`w-4 h-4 ${q.isMultiSelect ? 'rounded-md' : 'rounded-full'} border flex items-center justify-center shrink-0 ${
+                        style={
                           isSel
-                            ? 'bg-amber-400 border-amber-400 text-stone-950'
-                            : 'border-stone-300 dark:border-stone-600'
+                            ? {
+                                backgroundColor: theme.accentColor,
+                                borderColor: theme.accentColor,
+                                color: theme.accentTextColor,
+                              }
+                            : undefined
+                        }
+                        className={`w-4 h-4 ${q.isMultiSelect ? 'rounded-md' : 'rounded-full'} border flex items-center justify-center shrink-0 ${
+                          isSel ? '' : 'border-[var(--border-strong)]'
                         }`}
                       >
                         {isSel && <Check className="w-3 h-3 stroke-[3]" />}
@@ -223,7 +242,7 @@ export const QuizWidget: React.FC<Props> = ({
                   className={`text-[11px] px-3 py-2 rounded-lg border leading-relaxed ${
                     qCorrect
                       ? 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/70 text-emerald-900 dark:text-emerald-200'
-                      : 'bm-surface-subtle text-stone-700 dark:text-stone-300'
+                      : 'bm-surface-subtle text-[#5C5C57] dark:text-[#A4A4A0]'
                   }`}
                 >
                   {q.explanation}
@@ -236,19 +255,26 @@ export const QuizWidget: React.FC<Props> = ({
 
       {/* Final Summary Banner */}
       {submitted && (
-        <div className="mx-4 mb-3.5 p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200/80 dark:border-amber-800/60 flex items-center justify-between flex-wrap gap-2">
+        <div
+          className="mx-4 mb-3.5 p-3.5 rounded-xl border flex items-center justify-between flex-wrap gap-2"
+          style={{
+            backgroundColor: theme.accentSoft,
+            borderColor: theme.accentBorder,
+          }}
+        >
           <div>
-            <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 tabular-nums">
+            <p className="text-xs font-semibold text-[#18181A] dark:text-[#F3F3F0] tabular-nums">
               Final Score: {score.correctCount} / {score.total} ({score.percent}%)
             </p>
-            <p className="text-[11px] text-stone-600 dark:text-stone-400">
+            <p className="text-[11px] text-[#5C5C57] dark:text-[#A4A4A0]">
               {score.percent >= 80
                 ? 'Strong mastery across topics.'
                 : 'Review any highlighted explanations above or shuffle to try again.'}
             </p>
           </div>
-          <button
+          <WidgetPrimaryButton
             type="button"
+            appearance={widget.appearance}
             onClick={() =>
               onEmitAction({
                 widgetType: 'quiz',
@@ -263,29 +289,28 @@ export const QuizWidget: React.FC<Props> = ({
                 },
               })
             }
-            className={WIDGET_BTN_PRIMARY}
           >
             <Send className="w-3.5 h-3.5" />
             <span>Send score to chat</span>
-          </button>
+          </WidgetPrimaryButton>
         </div>
       )}
 
       {!submitted && (
-        <div className={WIDGET_FOOTER_CLASS}>
-          <span className="text-[11px] tabular-nums text-stone-500 dark:text-stone-400">
+        <WidgetFooter appearance={widget.appearance}>
+          <span className="text-[11px] tabular-nums text-[#8A8A84] dark:text-[#777A80]">
             {score.answeredCount} of {score.total} answered
           </span>
-          <button
+          <WidgetPrimaryButton
             type="button"
+            appearance={widget.appearance}
             disabled={score.answeredCount === 0}
             onClick={handleSubmitAll}
-            className={WIDGET_BTN_PRIMARY}
           >
             <span>Submit quiz</span>
-          </button>
-        </div>
+          </WidgetPrimaryButton>
+        </WidgetFooter>
       )}
-    </div>
+    </WidgetCard>
   );
 };

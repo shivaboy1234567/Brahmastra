@@ -65,6 +65,14 @@
           "type": "array",
           "description": "Optional web search grounding sources attached to the message"
         },
+        "attachments": {
+          "type": "array",
+          "description": "Optional validated uploaded file payloads and extracted File Expert chunks"
+        },
+        "usedWebSearch": {
+          "type": "boolean",
+          "description": "Whether live web search grounding was enabled for this user message"
+        },
         "activities": {
           "type": "array",
           "description": "Optional Show Work execution activity events"

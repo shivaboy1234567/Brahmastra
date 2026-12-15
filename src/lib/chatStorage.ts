@@ -8,7 +8,7 @@ import {
   orderBy,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase.ts';
-import { Conversation, ChatMessage, EffortLevel } from '../types/chat.ts';
+import { AttachedFilePayload, Conversation, ChatMessage, EffortLevel } from '../types/chat.ts';
 
 const LOCAL_STORAGE_KEY_PREFIX = 'brahmastra_conversations_';
 
@@ -118,6 +118,51 @@ export async function fetchUserConversations(userId: string): Promise<Conversati
   }
 }
 
+function compactAttachmentsForFirestore(attachments: AttachedFilePayload[]): Record<string, any>[] {
+  return attachments.slice(0, 5).map(att => {
+    const out: Record<string, any> = {
+      id: att.id,
+      name: att.name,
+      extension: att.extension,
+      mimeType: att.mimeType,
+      sizeBytes: att.sizeBytes,
+      sizeLabel: att.sizeLabel,
+      content: (att.content || '').slice(0, 24_000),
+      lineCount: att.lineCount,
+    };
+    if (att.category) out.category = att.category;
+    if (typeof att.truncated === 'boolean') out.truncated = att.truncated;
+    if (att.partialNote) out.partialNote = att.partialNote.slice(0, 400);
+    if (att.structureSummary) out.structureSummary = att.structureSummary.slice(0, 240);
+    if (att.metadata && typeof att.metadata === 'object') {
+      const cleanMeta: Record<string, any> = {};
+      if (typeof att.metadata.pageCount === 'number') cleanMeta.pageCount = att.metadata.pageCount;
+      if (typeof att.metadata.extractedPages === 'number') cleanMeta.extractedPages = att.metadata.extractedPages;
+      if (typeof att.metadata.slideCount === 'number') cleanMeta.slideCount = att.metadata.slideCount;
+      if (att.metadata.statsSummary) cleanMeta.statsSummary = att.metadata.statsSummary.slice(0, 400);
+      if (Array.isArray(att.metadata.sheetNames)) cleanMeta.sheetNames = att.metadata.sheetNames.slice(0, 20);
+      if (Array.isArray(att.metadata.headings)) cleanMeta.headings = att.metadata.headings.slice(0, 30);
+      if (Array.isArray(att.metadata.warnings)) cleanMeta.warnings = att.metadata.warnings.slice(0, 10);
+      if (Object.keys(cleanMeta).length > 0) out.metadata = cleanMeta;
+    }
+    if (Array.isArray(att.chunks) && att.chunks.length > 0) {
+      out.chunks = att.chunks.slice(0, 25).map(c => {
+        const cleanChunk: Record<string, any> = {
+          id: c.id,
+          sourceRef: c.sourceRef,
+          index: c.index,
+          text: (c.text || '').slice(0, 1500),
+          charCount: Math.min(c.charCount || 0, 1500),
+        };
+        if (c.title) cleanChunk.title = c.title;
+        if (Array.isArray(c.keywords)) cleanChunk.keywords = c.keywords.slice(0, 12);
+        return cleanChunk;
+      });
+    }
+    return out;
+  });
+}
+
 export async function persistConversation(userId: string, conversation: Conversation): Promise<void> {
   // 1. Save to local first for instant responsive feel
   const current = getLocalConversations(userId);
@@ -155,7 +200,7 @@ export async function persistConversation(userId: string, conversation: Conversa
         activities: msg.activities || [],
       };
       if (Array.isArray(msg.attachments) && msg.attachments.length > 0) {
-        msgData.attachments = msg.attachments;
+        msgData.attachments = compactAttachmentsForFirestore(msg.attachments);
       }
       if (typeof msg.usedWebSearch === 'boolean') {
         msgData.usedWebSearch = msg.usedWebSearch;

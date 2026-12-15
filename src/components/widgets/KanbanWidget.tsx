@@ -9,6 +9,7 @@ import {
   Send,
   Trash2,
 } from 'lucide-react';
+import { resolveWidgetAppearance } from '../../lib/widgets/appearance.ts';
 import type {
   ChecklistPriority,
   KanbanCardData,
@@ -16,13 +17,14 @@ import type {
 } from '../../lib/widgets/types.ts';
 import { clearWidgetState, loadWidgetState, saveWidgetState } from '../../lib/widgets/persistence.ts';
 import {
-  WIDGET_BTN_PRIMARY,
   WIDGET_BTN_SECONDARY,
-  WIDGET_CARD_CLASS,
-  WIDGET_FOOTER_CLASS,
   WIDGET_INPUT_CLASS,
+  WidgetCard,
   WidgetEmptyState,
+  WidgetFooter,
   WidgetHeader,
+  WidgetPrimaryButton,
+  useDarkMode,
 } from './WidgetShell.tsx';
 import type { WidgetRuntimeContextProps } from './widgetProps.ts';
 
@@ -36,6 +38,9 @@ export const KanbanWidget: React.FC<Props> = ({
   widgetId,
   onEmitAction,
 }) => {
+  const isDark = useDarkMode();
+  const theme = useMemo(() => resolveWidgetAppearance(widget.appearance, isDark), [widget.appearance, isDark]);
+
   const persisted = useMemo(() => {
     if (!widget.persistState) return null;
     return loadWidgetState<{ cards: KanbanCardData[] }>(storageKey);
@@ -99,14 +104,15 @@ export const KanbanWidget: React.FC<Props> = ({
 
   const priorityTone = (priority: ChecklistPriority) => {
     if (priority === 'high') return 'text-rose-600 dark:text-rose-400';
-    if (priority === 'low') return 'text-stone-400 dark:text-stone-500';
+    if (priority === 'low') return 'text-[#8A8A84] dark:text-[#777A80]';
     return 'text-amber-600 dark:text-amber-400';
   };
 
   if (widget.columns.length === 0) {
     return (
-      <div className={WIDGET_CARD_CLASS}>
+      <WidgetCard appearance={widget.appearance}>
         <WidgetHeader
+          appearance={widget.appearance}
           icon={<Kanban className="w-4 h-4" />}
           title={widget.title || 'Kanban Board'}
           subtitle={widget.subtitle}
@@ -115,13 +121,14 @@ export const KanbanWidget: React.FC<Props> = ({
           title="No Kanban columns defined"
           description="Include workflow columns such as To Do, In Progress, and Done to render the board."
         />
-      </div>
+      </WidgetCard>
     );
   }
 
   return (
-    <div className={WIDGET_CARD_CLASS}>
+    <WidgetCard appearance={widget.appearance}>
       <WidgetHeader
+        appearance={widget.appearance}
         icon={<Kanban className="w-4 h-4" />}
         title={widget.title || 'Workflow Board'}
         subtitle={widget.subtitle}
@@ -137,7 +144,7 @@ export const KanbanWidget: React.FC<Props> = ({
       {/* Add Card Bar */}
       <form
         onSubmit={addCard}
-        className="px-4 py-2.5 border-b border-[var(--border-hairline)] flex flex-wrap items-center gap-2 bg-stone-50/40 dark:bg-stone-900/40"
+        className={`${theme.densityTokens.sectionPad} border-b border-[var(--border-hairline)] flex flex-wrap items-center gap-2 bm-surface-subtle`}
       >
         <input
           type="text"
@@ -176,14 +183,15 @@ export const KanbanWidget: React.FC<Props> = ({
       </form>
 
       {/* Columns Grid */}
-      <div className="p-4 overflow-x-auto">
+      <div className={`${theme.densityTokens.bodyPad} overflow-x-auto`}>
         <div
-          className="grid gap-3 min-w-[540px]"
+          className={`grid ${theme.densityTokens.gridGap} min-w-[540px]`}
           style={{ gridTemplateColumns: `repeat(${widget.columns.length}, minmax(180px, 1fr))` }}
         >
           {widget.columns.map((col, colIdx) => {
             const colCards = cards.filter(c => c.columnId === col.id);
             const isDropTarget = dragOverColId === col.id;
+            const colTint = theme.seriesColors[colIdx % theme.seriesColors.length];
             return (
               <div
                 key={col.id}
@@ -199,23 +207,34 @@ export const KanbanWidget: React.FC<Props> = ({
                   }
                   setDragOverColId(null);
                 }}
+                style={
+                  isDropTarget
+                    ? { borderColor: theme.accentColor, backgroundColor: theme.accentSoft }
+                    : undefined
+                }
                 className={`rounded-xl border p-2.5 flex flex-col gap-2 min-h-[160px] transition-colors ${
                   isDropTarget
-                    ? 'border-amber-400 bg-amber-50/40 dark:bg-amber-950/20'
-                    : 'border-[var(--border-hairline)] bg-stone-50/70 dark:bg-stone-800/30'
+                    ? ''
+                    : 'border-[var(--border-hairline)] bm-surface-subtle'
                 }`}
               >
-                <div className="flex items-center justify-between px-1 pb-1 border-b border-[var(--border-hairline)]">
-                  <span className="text-xs font-semibold text-stone-800 dark:text-stone-100 truncate">
-                    {col.title}
-                  </span>
-                  <span className="text-[11px] tabular-nums text-stone-400">
+                <div className="flex items-center justify-between px-1 pb-1.5 border-b border-[var(--border-hairline)]">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      className="w-2 h-2 rounded-xs shrink-0"
+                      style={{ backgroundColor: colTint }}
+                    />
+                    <span className="text-xs font-semibold text-[#18181A] dark:text-[#F3F3F0] truncate">
+                      {col.title}
+                    </span>
+                  </div>
+                  <span className="text-[11px] tabular-nums text-[#8A8A84] dark:text-[#777A80]">
                     {colCards.length}
                   </span>
                 </div>
 
                 {colCards.length === 0 ? (
-                  <p className="text-[11px] text-stone-400 text-center py-6">No cards</p>
+                  <p className="text-[11px] text-[#8A8A84] dark:text-[#777A80] text-center py-6">No cards</p>
                 ) : (
                   colCards.map(card => (
                     <div
@@ -226,7 +245,7 @@ export const KanbanWidget: React.FC<Props> = ({
                         setDraggingCardId(null);
                         setDragOverColId(null);
                       }}
-                      className="p-2.5 rounded-lg bm-card shadow-2xs space-y-1.5 group cursor-grab active:cursor-grabbing"
+                      className="p-2.5 rounded-lg bm-card border border-[var(--border-hairline)] shadow-2xs space-y-1.5 group cursor-grab active:cursor-grabbing"
                     >
                       {editingId === card.id ? (
                         <input
@@ -239,16 +258,17 @@ export const KanbanWidget: React.FC<Props> = ({
                             if (e.key === 'Enter') commitEdit(card.id);
                             if (e.key === 'Escape') setEditingId(null);
                           }}
-                          className="w-full px-1.5 py-1 rounded border border-amber-400 bg-white dark:bg-stone-800 text-xs outline-none"
+                          style={{ borderColor: theme.accentColor }}
+                          className="w-full px-1.5 py-1 rounded border bg-[#FAF9F6] dark:bg-[#191A1D] text-xs outline-none"
                         />
                       ) : (
-                        <p className="text-xs font-medium text-stone-900 dark:text-stone-100 leading-snug">
+                        <p className="text-xs font-medium text-[#18181A] dark:text-[#F3F3F0] leading-snug">
                           {card.title}
                         </p>
                       )}
 
                       {card.description && (
-                        <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-snug">
+                        <p className="text-[11px] text-[#5C5C57] dark:text-[#A4A4A0] leading-snug">
                           {card.description}
                         </p>
                       )}
@@ -260,8 +280,8 @@ export const KanbanWidget: React.FC<Props> = ({
                           </span>
                           {card.tag && (
                             <>
-                              <span className="text-stone-300 dark:text-stone-700">·</span>
-                              <span className="text-stone-500 dark:text-stone-400">{card.tag}</span>
+                              <span className="text-[#8A8A84] dark:text-[#777A80]">·</span>
+                              <span className="text-[#5C5C57] dark:text-[#A4A4A0]">{card.tag}</span>
                             </>
                           )}
                         </span>
@@ -272,7 +292,7 @@ export const KanbanWidget: React.FC<Props> = ({
                             onClick={() => moveCardToColumn(card.id, widget.columns[colIdx - 1].id)}
                             title="Move left"
                             aria-label="Move card left"
-                            className="p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 disabled:opacity-25 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                            className="p-1 text-[#8A8A84] hover:text-[#18181A] dark:hover:text-[#F3F3F0] disabled:opacity-25 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E]"
                           >
                             <ArrowLeft className="w-3 h-3" />
                           </button>
@@ -282,7 +302,7 @@ export const KanbanWidget: React.FC<Props> = ({
                             onClick={() => moveCardToColumn(card.id, widget.columns[colIdx + 1].id)}
                             title="Move right"
                             aria-label="Move card right"
-                            className="p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 disabled:opacity-25 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                            className="p-1 text-[#8A8A84] hover:text-[#18181A] dark:hover:text-[#F3F3F0] disabled:opacity-25 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E]"
                           >
                             <ArrowRight className="w-3 h-3" />
                           </button>
@@ -294,7 +314,7 @@ export const KanbanWidget: React.FC<Props> = ({
                             }}
                             title="Edit card"
                             aria-label="Edit card"
-                            className="p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                            className="p-1 text-[#8A8A84] hover:text-[#18181A] dark:hover:text-[#F3F3F0] cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E]"
                           >
                             <Edit3 className="w-3 h-3" />
                           </button>
@@ -303,7 +323,7 @@ export const KanbanWidget: React.FC<Props> = ({
                             onClick={() => setCards(prev => prev.filter(c => c.id !== card.id))}
                             title="Delete card"
                             aria-label="Delete card"
-                            className="p-1 text-stone-400 hover:text-rose-500 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                            className="p-1 text-[#8A8A84] hover:text-rose-500 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E]"
                           >
                             <Trash2 className="w-3 h-3" />
                           </button>
@@ -318,14 +338,15 @@ export const KanbanWidget: React.FC<Props> = ({
         </div>
       </div>
 
-      <div className={WIDGET_FOOTER_CLASS}>
-        <span className="text-[11px] tabular-nums text-stone-500 dark:text-stone-400">
+      <WidgetFooter appearance={widget.appearance}>
+        <span className="text-[11px] tabular-nums text-[#8A8A84] dark:text-[#777A80]">
           {widget.columns
             .map(c => `${c.title}: ${cards.filter(card => card.columnId === c.id).length}`)
             .join(' · ')}
         </span>
-        <button
+        <WidgetPrimaryButton
           type="button"
+          appearance={widget.appearance}
           onClick={() => {
             const summaryLines = widget.columns.map(col => {
               const items = cards.filter(c => c.columnId === col.id).map(c => c.title);
@@ -339,12 +360,11 @@ export const KanbanWidget: React.FC<Props> = ({
               data: { title: widget.title, columns: widget.columns, cards },
             });
           }}
-          className={WIDGET_BTN_PRIMARY}
         >
           <Send className="w-3.5 h-3.5" />
           <span>Send board update</span>
-        </button>
-      </div>
-    </div>
+        </WidgetPrimaryButton>
+      </WidgetFooter>
+    </WidgetCard>
   );
 };

@@ -3,7 +3,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
-import { SearchSource, ActivityEvent, EffortLevel } from './src/types/chat.ts';
+import { SearchSource, ActivityEvent, EffortLevel, AttachedFilePayload } from './src/types/chat.ts';
 import {
   TARGET_MODELS,
   getModelsHealth,
@@ -36,6 +36,7 @@ import {
   FileInspectToolOutput,
 } from './src/server/tools.ts';
 import { validateServerAttachments } from './src/lib/fileUpload.ts';
+import { parseUploadedFilesBatch } from './src/server/fileExpert.ts';
 import {
   buildAiToolSystemPrompt,
   buildAiToolUserPrompt,
@@ -54,10 +55,11 @@ const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const DEFAULT_MODEL = DEFAULT_MODEL_ID;
 
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '10mb' }));
 
 // Per-user/IP sliding-window rate limiters
 const chatRateLimiter = new SlidingWindowRateLimiter(60_000, 20);
+const fileInspectRateLimiter = new SlidingWindowRateLimiter(60_000, 30);
 const diagnosticsRateLimiter = new SlidingWindowRateLimiter(60_000, 4);
 const singleModelProbeRateLimiter = new SlidingWindowRateLimiter(60_000, 15);
 
@@ -177,6 +179,46 @@ app.post(
   }
 );
 
+// Protected + rate-limited: Server-side File Expert extraction & security inspection
+app.post(
+  '/api/files/inspect',
+  requireFirebaseAuth,
+  createRateLimitMiddleware(fileInspectRateLimiter, 'File inspection rate limit reached.'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const rawFiles = req.body?.files;
+    if (!Array.isArray(rawFiles) || rawFiles.length === 0) {
+      res.status(400).json({ error: 'No files were provided for inspection.' });
+      return;
+    }
+
+    try {
+      const result = await parseUploadedFilesBatch(rawFiles);
+      if (result.files.length === 0) {
+        res.status(422).json({
+          ok: false,
+          error: result.errors[0] || 'Could not extract readable content from the uploaded file.',
+          errors: result.errors,
+          warnings: result.warnings,
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        files: result.files,
+        errors: result.errors,
+        warnings: result.warnings,
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      res.status(422).json({
+        ok: false,
+        error: message || 'File inspection failed.',
+      });
+    }
+  }
+);
+
 // Protected + rate-limited: Chat completions proxy endpoint with SSE streaming, tools & Show Work
 app.post(
   '/api/chat',
@@ -255,17 +297,37 @@ app.post(
 
     // Validate explicit uploaded attachments before opening SSE stream
     const hasIncomingAttachments = Array.isArray(rawAttachments) && rawAttachments.length > 0;
-    const attachmentValidation = hasIncomingAttachments
-      ? validateServerAttachments(rawAttachments)
-      : { valid: [], errors: [] };
+    const hasRawBinaryIncoming =
+      hasIncomingAttachments &&
+      rawAttachments.some(
+        (a: unknown) => Boolean(a && typeof a === 'object' && typeof (a as any).base64Data === 'string')
+      );
 
-    if (hasIncomingAttachments && attachmentValidation.valid.length === 0) {
+    let validatedIncomingAttachments: AttachedFilePayload[] = [];
+    let incomingAttachmentErrors: string[] = [];
+    if (hasIncomingAttachments) {
+      if (hasRawBinaryIncoming) {
+        const parsedBatch = await parseUploadedFilesBatch(rawAttachments);
+        validatedIncomingAttachments = parsedBatch.files;
+        incomingAttachmentErrors = [...parsedBatch.errors, ...parsedBatch.warnings];
+      } else {
+        const validated = validateServerAttachments(rawAttachments);
+        validatedIncomingAttachments = validated.valid;
+        incomingAttachmentErrors = validated.errors;
+      }
+    }
+
+    if (hasIncomingAttachments && validatedIncomingAttachments.length === 0) {
       res.status(400).json({
-        error: attachmentValidation.errors[0] || 'Uploaded file(s) could not be read or validated.',
+        error: incomingAttachmentErrors[0] || 'Uploaded file(s) could not be read or validated.',
         code: 'INVALID_ATTACHMENTS',
       });
       return;
     }
+
+    const hasHistoricalAttachments = sanitizedMessages.some(
+      m => Array.isArray(m.attachments) && m.attachments.length > 0
+    );
 
     // Set SSE response headers
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -339,7 +401,8 @@ app.post(
       const capability = detectAssistantCapability({
         message: lastUserMessage,
         webSearchToggle: isWebSearchEnabled,
-        hasAttachments: attachmentValidation.valid.length > 0,
+        hasAttachments: validatedIncomingAttachments.length > 0,
+        hasHistoricalAttachments,
       });
       const capabilityEnd = Date.now();
       emitActivity({
@@ -355,38 +418,94 @@ app.post(
         durationMs: Math.max(1, capabilityEnd - capabilityStart),
       });
 
-      // 2. Real uploaded file inspection via registered tool
+      // 2. Real uploaded file inspection via File Expert tool
       let fileToolAddendum = '';
       if (hasIncomingAttachments) {
-        const inspectResult = await executeRegisteredTool<FileInspectToolOutput>('inspect_uploaded_files', {
-          attachments: rawAttachments,
+        const readStart = Date.now();
+        const readEventId = `act_file_read_${readStart}`;
+        emitActivity({
+          id: readEventId,
+          type: 'file_inspect',
+          title: 'Reading uploaded files',
+          detail: `Validating ${rawAttachments.length} attachment${rawAttachments.length === 1 ? '' : 's'}`,
+          status: 'running',
+          startTime: readStart,
         });
 
-        if (inspectResult.data) {
+        const inspectResult = await executeRegisteredTool<FileInspectToolOutput>('inspect_uploaded_files', {
+          attachments: hasRawBinaryIncoming ? rawAttachments : validatedIncomingAttachments,
+          userQuery: lastUserMessage,
+        });
+        const readEnd = Date.now();
+
+        if (inspectResult.ok && inspectResult.data) {
+          emitActivity({
+            id: readEventId,
+            type: 'file_inspect',
+            title: `Extracted ${inspectResult.data.files.length} uploaded file${inspectResult.data.files.length === 1 ? '' : 's'}`,
+            detail: inspectResult.data.summaries.map(s => s.name).join(', '),
+            status: 'completed',
+            startTime: readStart,
+            completedTime: readEnd,
+            durationMs: Math.max(1, readEnd - readStart),
+            resultSummary: 'Verified signatures and extracted structured sections',
+          });
+
           for (let i = 0; i < inspectResult.data.summaries.length; i++) {
             const summary = inspectResult.data.summaries[i];
             const fStart = Date.now();
+            const isSheet = summary.extension === '.xlsx' || summary.extension === '.csv';
+            const stepTitle = summary.extension === '.pdf'
+              ? `Extracted PDF pages (${summary.name})`
+              : summary.extension === '.docx'
+              ? `Extracted Word structure (${summary.name})`
+              : summary.extension === '.pptx'
+              ? `Extracted slide deck (${summary.name})`
+              : isSheet
+              ? `Analysed spreadsheet data (${summary.name})`
+              : `Indexed file lines (${summary.name})`;
+
             emitActivity({
               id: `act_file_${i}_${fStart}`,
               type: 'file_inspect',
-              title: `Inspected ${summary.name}`,
+              title: stepTitle,
               detail: summary.summary,
               status: 'completed',
               startTime: fStart,
               completedTime: fStart + Math.max(1, inspectResult.durationMs),
               durationMs: Math.max(1, inspectResult.durationMs),
-              resultSummary: summary.truncated
-                ? 'Extracted bounded UTF-8 text (truncated at limit)'
-                : 'Extracted full UTF-8 text into context',
+              resultSummary: summary.partialNote
+                ? summary.partialNote
+                : summary.statsSummary
+                ? summary.statsSummary
+                : summary.truncated
+                ? 'Extracted bounded content with chunk index'
+                : 'Full structured content ready',
             });
           }
+
+          if (inspectResult.data.files.length >= 2) {
+            const cmpTime = Date.now();
+            emitActivity({
+              id: `act_file_cmp_${cmpTime}`,
+              type: 'file_inspect',
+              title: 'Comparing uploaded files',
+              detail: inspectResult.data.files.map(f => f.name).join(' vs '),
+              status: 'completed',
+              startTime: cmpTime,
+              completedTime: cmpTime + 1,
+              durationMs: 1,
+              resultSummary: `${inspectResult.data.files.length} sources prepared for cross-file comparison`,
+            });
+          }
+
           for (let i = 0; i < inspectResult.data.warnings.length; i++) {
             const warn = inspectResult.data.warnings[i];
             const wTime = Date.now();
             emitActivity({
               id: `act_file_warn_${i}_${wTime}`,
               type: 'file_inspect',
-              title: 'Skipped invalid attachment',
+              title: 'Skipped invalid attachment or security warning',
               detail: warn,
               status: 'failed',
               startTime: wTime,
@@ -395,6 +514,18 @@ app.post(
               error: warn,
             });
           }
+        } else {
+          emitActivity({
+            id: readEventId,
+            type: 'file_inspect',
+            title: 'File extraction failed',
+            detail: inspectResult.error || 'Could not process uploaded files',
+            status: 'failed',
+            startTime: readStart,
+            completedTime: readEnd,
+            durationMs: Math.max(1, readEnd - readStart),
+            error: inspectResult.error,
+          });
         }
       }
 
@@ -448,8 +579,23 @@ app.post(
         }
       }
 
-      // 4. Build smart conversation context
-      const builtContext = buildConversationContext(sanitizedMessages, attachmentValidation.valid);
+      // 4. Build smart conversation context (preserving multi-turn files for follow-ups & comparison)
+      const builtContext = buildConversationContext(sanitizedMessages, validatedIncomingAttachments);
+
+      if (!hasIncomingAttachments && builtContext.activeFiles.length >= 2) {
+        const cmpHistTime = Date.now();
+        emitActivity({
+          id: `act_file_hist_cmp_${cmpHistTime}`,
+          type: 'file_inspect',
+          title: 'Comparing conversation files',
+          detail: builtContext.activeFiles.map(f => f.name).join(' vs '),
+          status: 'completed',
+          startTime: cmpHistTime,
+          completedTime: cmpHistTime + 1,
+          durationMs: 1,
+          resultSummary: 'Retained multi-turn file context for comparison',
+        });
+      }
 
       const initEnd = Date.now();
       emitActivity({

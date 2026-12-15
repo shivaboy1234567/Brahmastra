@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Check,
   Code2,
@@ -8,12 +8,14 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { resolveWidgetAppearance } from '../../lib/widgets/appearance.ts';
 import type { SvgWidgetData } from '../../lib/widgets/types.ts';
 import {
   WIDGET_BTN_SECONDARY,
-  WIDGET_CARD_CLASS,
+  WidgetCard,
   WidgetEmptyState,
   WidgetHeader,
+  useDarkMode,
 } from './WidgetShell.tsx';
 import type { WidgetRuntimeContextProps } from './widgetProps.ts';
 
@@ -22,6 +24,9 @@ interface Props extends WidgetRuntimeContextProps {
 }
 
 export const SvgWidget: React.FC<Props> = ({ widget }) => {
+  const isDark = useDarkMode();
+  const theme = useMemo(() => resolveWidgetAppearance(widget.appearance, isDark), [widget.appearance, isDark]);
+
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [dragOrigin, setDragOrigin] = useState<{ x: number; y: number } | null>(null);
@@ -50,8 +55,9 @@ export const SvgWidget: React.FC<Props> = ({ widget }) => {
 
   if (!widget.content.trim()) {
     return (
-      <div className={WIDGET_CARD_CLASS}>
+      <WidgetCard appearance={widget.appearance}>
         <WidgetHeader
+          appearance={widget.appearance}
           icon={<Code2 className="w-4 h-4" />}
           title={widget.title || 'SVG Graphic'}
           subtitle={widget.subtitle}
@@ -60,13 +66,14 @@ export const SvgWidget: React.FC<Props> = ({ widget }) => {
           title="No SVG content to display"
           description="The SVG payload was empty or contained no safe vector elements."
         />
-      </div>
+      </WidgetCard>
     );
   }
 
   return (
-    <div className={WIDGET_CARD_CLASS}>
+    <WidgetCard appearance={widget.appearance}>
       <WidgetHeader
+        appearance={widget.appearance}
         icon={<Code2 className="w-4 h-4" />}
         title={widget.title || 'Interactive SVG Graphic'}
         subtitle={widget.subtitle}
@@ -114,7 +121,15 @@ export const SvgWidget: React.FC<Props> = ({ widget }) => {
       />
 
       <div
-        className="p-4 rounded-b-2xl bg-white dark:bg-stone-950/70 overflow-hidden flex items-center justify-center min-h-[220px] cursor-grab active:cursor-grabbing select-none"
+        className={`${theme.densityTokens.bodyPad} bg-[#FAF9F6] dark:bg-[#141518]/80 overflow-hidden flex items-center justify-center min-h-[220px] cursor-grab active:cursor-grabbing select-none`}
+        style={
+          theme.preset === 'dashboard' || theme.preset === 'editorial'
+            ? {
+                backgroundImage: `radial-gradient(${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(24,24,26,0.08)'} 1px, transparent 1px)`,
+                backgroundSize: '16px 16px',
+              }
+            : undefined
+        }
         onPointerDown={e => setDragOrigin({ x: e.clientX - pan.x, y: e.clientY - pan.y })}
         onPointerMove={e => {
           if (!dragOrigin) return;
@@ -129,6 +144,6 @@ export const SvgWidget: React.FC<Props> = ({ widget }) => {
           dangerouslySetInnerHTML={{ __html: widget.content }}
         />
       </div>
-    </div>
+    </WidgetCard>
   );
 };

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronLeft,
@@ -9,14 +9,16 @@ import {
   Play,
   RotateCcw,
 } from 'lucide-react';
+import { hexToRgba, resolveWidgetAppearance } from '../../lib/widgets/appearance.ts';
 import type { ProgressiveWidgetData } from '../../lib/widgets/types.ts';
 import {
-  WIDGET_BTN_PRIMARY,
   WIDGET_BTN_SECONDARY,
-  WIDGET_CARD_CLASS,
-  WIDGET_FOOTER_CLASS,
+  WidgetCard,
   WidgetEmptyState,
+  WidgetFooter,
   WidgetHeader,
+  WidgetPrimaryButton,
+  useDarkMode,
 } from './WidgetShell.tsx';
 import type { WidgetRuntimeContextProps } from './widgetProps.ts';
 
@@ -25,6 +27,9 @@ interface Props extends WidgetRuntimeContextProps {
 }
 
 export const ProgressiveWidget: React.FC<Props> = ({ widget }) => {
+  const isDark = useDarkMode();
+  const theme = useMemo(() => resolveWidgetAppearance(widget.appearance, isDark), [widget.appearance, isDark]);
+
   const steps = widget.steps;
   const [stepIndex, setStepIndex] = useState(0);
   const [isAutoPlaying, setIsAutoPlaying] = useState(false);
@@ -46,8 +51,9 @@ export const ProgressiveWidget: React.FC<Props> = ({ widget }) => {
 
   if (steps.length === 0) {
     return (
-      <div className={WIDGET_CARD_CLASS}>
+      <WidgetCard appearance={widget.appearance}>
         <WidgetHeader
+          appearance={widget.appearance}
           icon={<Layers className="w-4 h-4" />}
           title={widget.title || 'Progressive Explanation'}
           subtitle={widget.subtitle}
@@ -56,7 +62,7 @@ export const ProgressiveWidget: React.FC<Props> = ({ widget }) => {
           title="No explanation steps provided"
           description="Ask Brahmāstra for a step-by-step walkthrough to explore concepts progressively."
         />
-      </div>
+      </WidgetCard>
     );
   }
 
@@ -64,8 +70,9 @@ export const ProgressiveWidget: React.FC<Props> = ({ widget }) => {
   const progressPercent = Math.round(((stepIndex + 1) / steps.length) * 100);
 
   return (
-    <div className={WIDGET_CARD_CLASS}>
+    <WidgetCard appearance={widget.appearance}>
       <WidgetHeader
+        appearance={widget.appearance}
         icon={<Layers className="w-4 h-4" />}
         title={widget.title || 'Progressive Guide'}
         subtitle={widget.subtitle}
@@ -86,57 +93,66 @@ export const ProgressiveWidget: React.FC<Props> = ({ widget }) => {
       />
 
       {/* Clickable Step Indicator Bar */}
-      <div className="px-4 py-2.5 border-b border-[var(--border-hairline)] space-y-2">
+      <div className={`${theme.densityTokens.sectionPad} border-b border-[var(--border-hairline)] space-y-2`}>
         <div className="flex items-center gap-1.5">
-          {steps.map((s, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => {
-                setIsAutoPlaying(false);
-                setStepIndex(idx);
-              }}
-              title={s.title}
-              aria-label={`Jump to step ${idx + 1}: ${s.title}`}
-              className={`h-2 flex-1 rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                idx === stepIndex
-                  ? 'bg-amber-400'
-                  : idx < stepIndex
-                    ? 'bg-amber-200 dark:bg-amber-700/70'
-                    : 'bg-stone-200 dark:bg-stone-800 hover:bg-stone-300 dark:hover:bg-stone-700'
-              }`}
-            />
-          ))}
+          {steps.map((s, idx) => {
+            const isActive = idx === stepIndex;
+            const isPast = idx < stepIndex;
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => {
+                  setIsAutoPlaying(false);
+                  setStepIndex(idx);
+                }}
+                title={s.title}
+                aria-label={`Jump to step ${idx + 1}: ${s.title}`}
+                style={
+                  isActive
+                    ? { backgroundColor: theme.accentColor }
+                    : isPast
+                      ? { backgroundColor: hexToRgba(theme.accentColor, 0.38) }
+                      : undefined
+                }
+                className={`h-2 flex-1 rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E] ${
+                  isActive || isPast
+                    ? ''
+                    : 'bg-[#E7E5DE] dark:bg-[#2C2E33] hover:bg-[#D4D2CB] dark:hover:bg-[#3A3D44]'
+                }`}
+              />
+            );
+          })}
         </div>
-        <div className="flex items-center justify-between text-[11px] tabular-nums text-stone-400">
+        <div className="flex items-center justify-between text-[11px] tabular-nums text-[#8A8A84] dark:text-[#777A80]">
           <span>{progressPercent}% complete</span>
           <span>Click any segment to jump</span>
         </div>
       </div>
 
       {/* Active Step Body */}
-      <div className="p-4 space-y-3">
+      <div className={`${theme.densityTokens.bodyPad} ${theme.densityTokens.rowGap}`}>
         <div>
-          <h5 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+          <h5 className="text-sm font-semibold text-[#18181A] dark:text-[#F3F3F0]">
             {stepIndex + 1}. {currentStep.title}
           </h5>
-          <p className="text-xs text-stone-600 dark:text-stone-300 mt-1 leading-relaxed">
+          <p className="text-xs text-[#5C5C57] dark:text-[#D5D5D0] mt-1 leading-relaxed">
             {currentStep.summary}
           </p>
         </div>
 
         {/* Expandable Deeper Explanation */}
-        <div className="rounded-xl bm-surface-subtle overflow-hidden">
+        <div className="rounded-xl bm-surface-subtle overflow-hidden border border-[var(--border-hairline)]">
           <button
             type="button"
             onClick={() => setShowDeepDive(prev => !prev)}
-            className="w-full px-3.5 py-2 flex items-center justify-between text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100/70 dark:hover:bg-stone-800/50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="w-full px-3.5 py-2 flex items-center justify-between text-xs font-medium text-[#18181A] dark:text-[#F3F3F0] hover:bg-[#F6F5F0]/70 dark:hover:bg-[#24262A]/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E]"
           >
             <span>Deeper explanation</span>
             {showDeepDive ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
           {showDeepDive && (
-            <div className="px-3.5 pb-3 pt-1.5 text-xs text-stone-700 dark:text-stone-300 leading-relaxed border-t border-[var(--border-hairline)]">
+            <div className="px-3.5 pb-3 pt-1.5 text-xs text-[#5C5C57] dark:text-[#D5D5D0] leading-relaxed border-t border-[var(--border-hairline)]">
               {currentStep.detail}
             </div>
           )}
@@ -145,10 +161,10 @@ export const ProgressiveWidget: React.FC<Props> = ({ widget }) => {
         {/* Key Takeaways */}
         {currentStep.takeaways && currentStep.takeaways.length > 0 && (
           <div className="space-y-1.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8A8A84] dark:text-[#777A80]">
               Key takeaways
             </p>
-            <ul className="space-y-1 text-xs text-stone-700 dark:text-stone-300 list-disc pl-4 leading-relaxed">
+            <ul className="space-y-1 text-xs text-[#5C5C57] dark:text-[#D5D5D0] list-disc pl-4 leading-relaxed">
               {currentStep.takeaways.map((t, idx) => (
                 <li key={idx}>{t}</li>
               ))}
@@ -158,7 +174,7 @@ export const ProgressiveWidget: React.FC<Props> = ({ widget }) => {
       </div>
 
       {/* Controls */}
-      <div className={WIDGET_FOOTER_CLASS}>
+      <WidgetFooter appearance={widget.appearance}>
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -186,8 +202,9 @@ export const ProgressiveWidget: React.FC<Props> = ({ widget }) => {
           </button>
         </div>
 
-        <button
+        <WidgetPrimaryButton
           type="button"
+          appearance={widget.appearance}
           onClick={() => {
             if (isAutoPlaying) {
               setIsAutoPlaying(false);
@@ -196,12 +213,11 @@ export const ProgressiveWidget: React.FC<Props> = ({ widget }) => {
               setIsAutoPlaying(true);
             }
           }}
-          className={WIDGET_BTN_PRIMARY}
         >
           {isAutoPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
           <span>{isAutoPlaying ? 'Pause' : 'Autoplay'}</span>
-        </button>
-      </div>
-    </div>
+        </WidgetPrimaryButton>
+      </WidgetFooter>
+    </WidgetCard>
   );
 };

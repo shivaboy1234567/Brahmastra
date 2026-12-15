@@ -14,6 +14,9 @@ import {
   ThumbsDown,
   Share2,
   FileText,
+  FileSpreadsheet,
+  FileCode2,
+  Presentation,
   Loader2,
   AlertTriangle,
 } from 'lucide-react';
@@ -21,6 +24,7 @@ import { ChatMessage } from '../types/chat.ts';
 import type { WidgetActionEvent } from '../lib/widgets/types.ts';
 import { computeDeterministicWidgetId } from '../lib/widgets/persistence.ts';
 import { InteractiveWidget } from './InteractiveWidget.tsx';
+import { FileArtifactCard } from './FileArtifactCard.tsx';
 import { ShowWorkTimeline } from './ShowWorkTimeline.tsx';
 
 interface MessageItemProps {
@@ -33,6 +37,7 @@ interface MessageItemProps {
   onSendMessage?: (text: string) => void;
   onWidgetAction?: (event: WidgetActionEvent) => void;
   globalShowWork?: boolean;
+  uploadedFilenames?: string[];
 }
 
 export function isSafeCitationUrl(rawUrl: string): boolean {
@@ -139,6 +144,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   onSendMessage,
   onWidgetAction,
   globalShowWork = true,
+  uploadedFilenames = [],
 }) => {
   const isUser = message.role === 'user';
   const [copied, setCopied] = useState(false);
@@ -230,18 +236,46 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           <div className="bm-surface-subtle border text-[#18181A] dark:text-[#F3F3F0] rounded-[18px] px-4 py-2.5 max-w-[88%] sm:max-w-[74%] text-[15px] leading-relaxed space-y-2">
             {message.attachments && message.attachments.length > 0 && (
               <div className="flex flex-wrap gap-2 text-xs text-[#5C5C57] dark:text-[#A4A4A0]">
-                {message.attachments.map((att, idx) => (
-                  <span
-                    key={att.id || idx}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] bm-card border"
-                  >
-                    <FileText className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />
-                    <span className="font-medium truncate max-w-[170px]">{att.name}</span>
-                    <span className="text-[11px] text-[#8A8A84] dark:text-[#777A80] tabular-nums">
-                      {att.lineCount}L · {att.sizeLabel}
+                {message.attachments.map((att, idx) => {
+                  const icon =
+                    att.category === 'spreadsheet' || att.extension === '.csv' ? (
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />
+                    ) : att.category === 'presentation' ? (
+                      <Presentation className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />
+                    ) : att.category === 'code' || att.category === 'data' ? (
+                      <FileCode2 className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />
+                    ) : (
+                      <FileText className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />
+                    );
+
+                  const metaSummary =
+                    att.extension === '.pdf' && att.metadata?.pageCount
+                      ? `PDF · ${att.metadata.pageCount}p · ${att.sizeLabel}`
+                      : att.extension === '.xlsx' && att.metadata?.sheetNames?.length
+                      ? `XLSX · ${att.metadata.sheetNames.length}sh · ${att.sizeLabel}`
+                      : att.extension === '.pptx' && att.metadata?.slideCount
+                      ? `PPTX · ${att.metadata.slideCount}sl · ${att.sizeLabel}`
+                      : att.extension === '.docx'
+                      ? `DOCX · ${att.lineCount}L · ${att.sizeLabel}`
+                      : `${att.lineCount}L · ${att.sizeLabel}`;
+
+                  return (
+                    <span
+                      key={att.id || idx}
+                      title={att.partialNote || att.structureSummary || att.name}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] bm-card border"
+                    >
+                      {icon}
+                      <span className="font-medium truncate max-w-[170px]">{att.name}</span>
+                      <span className="text-[11px] text-[#8A8A84] dark:text-[#777A80] tabular-nums">
+                        {metaSummary}
+                      </span>
+                      {(att.truncated || att.partialNote) && (
+                        <AlertTriangle className="w-3 h-3 text-amber-500 shrink-0" />
+                      )}
                     </span>
-                  </span>
-                ))}
+                  );
+                })}
               </div>
             )}
             <p className="whitespace-pre-wrap">{message.content}</p>
@@ -414,6 +448,18 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                         >
                           {children}
                         </code>
+                      );
+                    }
+
+                    if (lang === 'file' || lang === 'artifact') {
+                      return (
+                        <div className="not-prose my-3.5">
+                          <FileArtifactCard
+                            rawContent={codeText}
+                            isStreaming={isStreaming}
+                            uploadedFilenames={uploadedFilenames}
+                          />
+                        </div>
                       );
                     }
 

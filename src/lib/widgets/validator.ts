@@ -1,11 +1,22 @@
 import { validateSafeFormula } from '../safeFormula.ts';
 import { sanitizeSvgSafe } from '../svgSanitizer.ts';
+import {
+  VALID_WIDGET_DENSITIES,
+  VALID_WIDGET_EMPHASIS,
+  VALID_WIDGET_PALETTES,
+  VALID_WIDGET_PRESETS,
+  VALID_WIDGET_SIZES,
+  normalizeHexColor,
+} from './appearance.ts';
 import type {
   CalculatorInputData,
   CalculatorOutputData,
   CalculatorVariant,
   ChartDatum,
   ChartKind,
+  ChartLegendPosition,
+  ChartOrientation,
+  ChartValueFormat,
   ChecklistItemData,
   ChecklistPriority,
   DiagramStepData,
@@ -17,7 +28,13 @@ import type {
   ProgressiveStepData,
   QuestionOptionData,
   QuizQuestionData,
+  WidgetAppearance,
+  WidgetDensity,
+  WidgetEmphasis,
+  WidgetPalette,
+  WidgetPreset,
   WidgetSchemaVersion,
+  WidgetSize,
   WidgetType,
   WidgetValidationResult,
 } from './types.ts';
@@ -69,6 +86,8 @@ const ALIAS_TO_CANONICAL: Record<string, WidgetType> = {
   chart: 'chart',
   charts: 'chart',
   bar_chart: 'chart',
+  horizontal_bar: 'chart',
+  horizontal_bar_chart: 'chart',
   line_chart: 'chart',
   area_chart: 'chart',
   pie_chart: 'chart',
@@ -139,6 +158,103 @@ function normalizePriority(value: unknown): ChecklistPriority {
 function normalizeSchemaVersion(raw: Record<string, unknown>): WidgetSchemaVersion {
   const v = asCleanString(raw.schemaVersion ?? raw.version, 8);
   return v === '2' || v === '2.0' ? '2' : '1';
+}
+
+function pickValidEnum<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+  fieldName: string,
+  warnings: string[]
+): T | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const cleaned = asCleanString(value, 32).toLowerCase() as T;
+  if (allowed.includes(cleaned)) return cleaned;
+  warnings.push(`Ignored unsupported appearance ${fieldName} "${asCleanString(value, 40)}".`);
+  return undefined;
+}
+
+function pickValidHex(
+  value: unknown,
+  fieldName: string,
+  warnings: string[]
+): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const hex = normalizeHexColor(value);
+  if (hex) return hex;
+  warnings.push(`Ignored invalid custom HEX color for appearance.${fieldName}.`);
+  return undefined;
+}
+
+export function normalizeWidgetAppearance(
+  rawInput: Record<string, unknown>,
+  warnings: string[] = []
+): WidgetAppearance | undefined {
+  const appObj = isRecord(rawInput.appearance) ? rawInput.appearance : undefined;
+  if (!appObj && rawInput.appearance !== undefined) {
+    warnings.push('Ignored non-object appearance configuration.');
+  }
+
+  const source = appObj || rawInput;
+  const hasAnyKey =
+    Boolean(appObj) ||
+    [
+      'palette',
+      'size',
+      'density',
+      'preset',
+      'emphasis',
+      'primaryColor',
+      'secondaryColor',
+      'accentColor',
+      'colors',
+    ].some(k => rawInput[k] !== undefined);
+  if (!hasAnyKey) return undefined;
+
+  const palette = pickValidEnum<WidgetPalette>(
+    source.palette ?? (appObj ? undefined : rawInput.palette),
+    VALID_WIDGET_PALETTES,
+    'palette',
+    warnings
+  );
+  const size = pickValidEnum<WidgetSize>(source.size, VALID_WIDGET_SIZES, 'size', warnings);
+  const density = pickValidEnum<WidgetDensity>(source.density, VALID_WIDGET_DENSITIES, 'density', warnings);
+  const preset = pickValidEnum<WidgetPreset>(source.preset, VALID_WIDGET_PRESETS, 'preset', warnings);
+  const emphasis = pickValidEnum<WidgetEmphasis>(source.emphasis, VALID_WIDGET_EMPHASIS, 'emphasis', warnings);
+
+  const primaryColor = pickValidHex(source.primaryColor, 'primaryColor', warnings);
+  const secondaryColor = pickValidHex(source.secondaryColor, 'secondaryColor', warnings);
+  const accentColor = pickValidHex(source.accentColor, 'accentColor', warnings);
+
+  let colors: string[] | undefined;
+  if (source.colors !== undefined) {
+    if (Array.isArray(source.colors)) {
+      const validColors: string[] = [];
+      for (const entry of source.colors.slice(0, 12)) {
+        const hex = normalizeHexColor(entry);
+        if (hex) {
+          validColors.push(hex);
+        } else {
+          warnings.push(`Ignored invalid custom HEX color in appearance.colors.`);
+        }
+      }
+      if (validColors.length > 0) colors = validColors;
+    } else {
+      warnings.push('Ignored non-array appearance.colors configuration.');
+    }
+  }
+
+  const normalized: WidgetAppearance = {};
+  if (palette) normalized.palette = palette;
+  if (primaryColor) normalized.primaryColor = primaryColor;
+  if (secondaryColor) normalized.secondaryColor = secondaryColor;
+  if (accentColor) normalized.accentColor = accentColor;
+  if (colors) normalized.colors = colors;
+  if (size) normalized.size = size;
+  if (density) normalized.density = density;
+  if (preset) normalized.preset = preset;
+  if (emphasis) normalized.emphasis = emphasis;
+
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
 
 export function extractReadableFallbackText(raw: unknown): string {
@@ -221,6 +337,14 @@ export function validateAndNormalizeWidget(rawInput: unknown): WidgetValidationR
   const subtitle = asCleanString(rawInput.subtitle, 280) || undefined;
   const persistState = rawInput.persistState === false ? false : true;
   const warnings: string[] = [];
+  const appearance = normalizeWidgetAppearance(rawInput, warnings);
+  const baseFields = {
+    schemaVersion,
+    title,
+    subtitle,
+    persistState,
+    ...(appearance ? { appearance } : {}),
+  };
 
   switch (canonicalType) {
     case 'checklist': {
@@ -248,42 +372,71 @@ export function validateAndNormalizeWidget(rawInput: unknown): WidgetValidationR
       return {
         ok: true,
         warnings,
-        widget: { type: 'checklist', schemaVersion, title, subtitle, persistState, items },
+        widget: { type: 'checklist', ...baseFields, items },
       };
     }
 
     case 'diagram': {
-      const rawSteps = Array.isArray(rawInput.steps)
-        ? rawInput.steps
-        : Array.isArray(rawInput.nodes)
-          ? rawInput.nodes
-          : [];
-      if (rawSteps.length > MAX_DIAGRAM_STEPS) {
+      const rawNodes = Array.isArray(rawInput.nodes) ? rawInput.nodes : [];
+      const rawStepItems = Array.isArray(rawInput.steps) ? rawInput.steps : [];
+      const stepsAreEdges =
+        rawNodes.length > 0 &&
+        rawStepItems.some(s => isRecord(s) && ('from' in s || 'to' in s) && !('label' in s));
+
+      const sourceNodes =
+        rawStepItems.length > 0 && !stepsAreEdges ? rawStepItems : rawNodes;
+
+      if (sourceNodes.length > MAX_DIAGRAM_STEPS) {
         warnings.push(`Diagram capped at ${MAX_DIAGRAM_STEPS} nodes.`);
       }
-      const steps: DiagramStepData[] = rawSteps.slice(0, MAX_DIAGRAM_STEPS).flatMap((step, idx) => {
+
+      const edgeConnections = new Map<string, string[]>();
+      const edgeDetails = new Map<string, string[]>();
+      if (stepsAreEdges) {
+        for (const edge of rawStepItems) {
+          if (!isRecord(edge)) continue;
+          const from = asCleanString(edge.from, 64);
+          const to = asCleanString(edge.to, 64);
+          const action = asCleanString(edge.action, 200);
+          const detail = asCleanString(edge.detail ?? edge.description, 400);
+          if (from && to) {
+            edgeConnections.set(from, [...(edgeConnections.get(from) || []), to]);
+          }
+          if (from && (action || detail)) {
+            const line = [action, detail].filter(Boolean).join(': ');
+            edgeDetails.set(from, [...(edgeDetails.get(from) || []), line]);
+          }
+        }
+      }
+
+      const steps: DiagramStepData[] = sourceNodes.slice(0, MAX_DIAGRAM_STEPS).flatMap((step, idx) => {
         if (!isRecord(step)) return [];
+        const id = asCleanString(step.id, 64) || `node_${idx + 1}`;
         const label = asCleanString(step.label ?? step.title ?? step.name, 160);
         if (!label) return [];
         const connectsTo = Array.isArray(step.connectsTo)
           ? step.connectsTo.map(c => asCleanString(c, 64)).filter(Boolean)
-          : undefined;
+          : edgeConnections.get(id);
+        const derivedDetail = edgeDetails.get(id)?.join(' · ');
         return [
           {
-            id: asCleanString(step.id, 64) || `node_${idx + 1}`,
+            id,
             label,
             role: asCleanString(step.role ?? step.subtitle ?? step.type, 100) || undefined,
             status: asCleanString(step.status, 40) || undefined,
             latency: asCleanString(step.latency, 40) || undefined,
-            detail: asCleanString(step.detail ?? step.description ?? step.summary, 1200) || 'No node details provided.',
-            connectsTo,
+            detail:
+              asCleanString(step.detail ?? step.description ?? step.summary, 1200) ||
+              derivedDetail ||
+              'No node details provided.',
+            ...(connectsTo && connectsTo.length > 0 ? { connectsTo } : {}),
           },
         ];
       });
       return {
         ok: true,
         warnings,
-        widget: { type: 'diagram', schemaVersion, title, subtitle, persistState, steps },
+        widget: { type: 'diagram', ...baseFields, steps },
       };
     }
 
@@ -310,7 +463,7 @@ export function validateAndNormalizeWidget(rawInput: unknown): WidgetValidationR
       return {
         ok: true,
         warnings,
-        widget: { type: 'progressive', schemaVersion, title, subtitle, persistState, steps },
+        widget: { type: 'progressive', ...baseFields, steps },
       };
     }
 
@@ -337,10 +490,7 @@ export function validateAndNormalizeWidget(rawInput: unknown): WidgetValidationR
         warnings,
         widget: {
           type: 'table',
-          schemaVersion,
-          title,
-          subtitle,
-          persistState,
+          ...baseFields,
           columns,
           rows,
           searchable: rawInput.searchable !== false,
@@ -366,16 +516,24 @@ export function validateAndNormalizeWidget(rawInput: unknown): WidgetValidationR
       return {
         ok: true,
         warnings,
-        widget: { type: 'svg', schemaVersion, title, subtitle, persistState, content: safe.svg },
+        widget: { type: 'svg', ...baseFields, content: safe.svg },
       };
     }
 
     case 'chart': {
-      const rawTypeToken = asCleanString(rawInput.type, 40).toLowerCase();
-      let rawChartKind = asCleanString(rawInput.chartType ?? rawInput.variant, 40).toLowerCase();
+      const rawTypeToken = asCleanString(rawInput.type, 40).toLowerCase().replace(/[\s-]+/g, '_');
+      let rawChartKind = asCleanString(rawInput.chartType ?? rawInput.variant, 40)
+        .toLowerCase()
+        .replace(/[\s-]+/g, '_');
       if (!rawChartKind && rawTypeToken.endsWith('_chart')) {
         rawChartKind = rawTypeToken.replace(/_chart$/, '');
       }
+      const impliedHorizontal =
+        rawTypeToken === 'horizontal_bar' ||
+        rawTypeToken === 'horizontal_bar_chart' ||
+        rawChartKind === 'horizontal_bar';
+      if (impliedHorizontal) rawChartKind = 'bar';
+
       const allowedKinds: ChartKind[] = ['bar', 'line', 'area', 'pie', 'donut', 'comparison'];
       const chartType: ChartKind = allowedKinds.includes(rawChartKind as ChartKind)
         ? (rawChartKind as ChartKind)
@@ -403,15 +561,46 @@ export function validateAndNormalizeWidget(rawInput: unknown): WidgetValidationR
         ];
       });
 
+      const orientationRaw = asCleanString(rawInput.orientation, 20).toLowerCase();
+      const orientation: ChartOrientation | undefined =
+        orientationRaw === 'horizontal' || orientationRaw === 'vertical'
+          ? orientationRaw
+          : impliedHorizontal
+            ? 'horizontal'
+            : undefined;
+
+      const rawHeightStr = asCleanString(rawInput.height, 20).toLowerCase();
+      const rawHeight = asFiniteNumber(rawInput.height);
+      let height: number | undefined;
+      if (rawHeightStr === 'compact') height = 200;
+      else if (rawHeightStr === 'standard') height = 260;
+      else if (rawHeightStr === 'tall' || rawHeightStr === 'large') height = 340;
+      else if (rawHeight !== null) {
+        height = Math.round(Math.min(520, Math.max(160, rawHeight)));
+      }
+
+      const legendPosRaw = asCleanString(rawInput.legendPosition, 20).toLowerCase();
+      const legendPosition: ChartLegendPosition | undefined =
+        legendPosRaw === 'top' || legendPosRaw === 'bottom' || legendPosRaw === 'right'
+          ? legendPosRaw
+          : undefined;
+
+      const valueFormatRaw = asCleanString(rawInput.valueFormat, 20).toLowerCase();
+      const mappedFormat = valueFormatRaw === 'number' ? 'standard' : valueFormatRaw;
+      const allowedFormats: ChartValueFormat[] = ['auto', 'compact', 'standard', 'currency', 'percent'];
+      const valueFormat: ChartValueFormat | undefined = allowedFormats.includes(mappedFormat as ChartValueFormat)
+        ? (mappedFormat as ChartValueFormat)
+        : undefined;
+
+      const chartPrimaryColor = pickValidHex(rawInput.primaryColor, 'primaryColor', warnings);
+      const chartSecondaryColor = pickValidHex(rawInput.secondaryColor, 'secondaryColor', warnings);
+
       return {
         ok: true,
         warnings,
         widget: {
           type: 'chart',
-          schemaVersion,
-          title,
-          subtitle,
-          persistState,
+          ...baseFields,
           chartType,
           data,
           xAxisLabel: asCleanString(rawInput.xAxisLabel, 80) || undefined,
@@ -420,6 +609,16 @@ export function validateAndNormalizeWidget(rawInput: unknown): WidgetValidationR
           secondarySeriesLabel: asCleanString(rawInput.secondarySeriesLabel, 60) || undefined,
           valuePrefix: asCleanString(rawInput.valuePrefix ?? rawInput.prefix, 12) || undefined,
           valueSuffix: asCleanString(rawInput.valueSuffix ?? rawInput.suffix, 12) || undefined,
+          ...(orientation ? { orientation } : {}),
+          ...(height !== undefined ? { height } : {}),
+          ...(typeof rawInput.showLegend === 'boolean' ? { showLegend: rawInput.showLegend } : {}),
+          ...(legendPosition ? { legendPosition } : {}),
+          ...(typeof rawInput.showGrid === 'boolean' ? { showGrid: rawInput.showGrid } : {}),
+          ...(typeof rawInput.showDataLabels === 'boolean' ? { showDataLabels: rawInput.showDataLabels } : {}),
+          ...(typeof rawInput.showAxisLabels === 'boolean' ? { showAxisLabels: rawInput.showAxisLabels } : {}),
+          ...(valueFormat ? { valueFormat } : {}),
+          ...(chartPrimaryColor ? { primaryColor: chartPrimaryColor } : {}),
+          ...(chartSecondaryColor ? { secondaryColor: chartSecondaryColor } : {}),
         },
       };
     }
@@ -435,11 +634,12 @@ export function validateAndNormalizeWidget(rawInput: unknown): WidgetValidationR
       const rawInputs = Array.isArray(rawInput.inputs) ? rawInput.inputs : [];
       const inputs: CalculatorInputData[] = rawInputs.slice(0, 12).flatMap((inp, idx) => {
         if (!isRecord(inp)) return [];
-        const id = asCleanString(inp.id, 40).replace(/[^a-zA-Z0-9_]/g, '') || `var_${idx + 1}`;
+        const id = asCleanString(inp.id ?? inp.name, 40).replace(/[^a-zA-Z0-9_]/g, '') || `var_${idx + 1}`;
         const label = asCleanString(inp.label, 80) || id;
         const min = asFiniteNumber(inp.min) ?? 0;
-        const max = asFiniteNumber(inp.max) ?? Math.max(min + 100, (asFiniteNumber(inp.value) ?? 10) * 2);
-        const rawVal = asFiniteNumber(inp.value) ?? min;
+        const fallbackVal = asFiniteNumber(inp.value ?? inp.default);
+        const max = asFiniteNumber(inp.max) ?? Math.max(min + 100, (fallbackVal ?? 10) * 2);
+        const rawVal = fallbackVal ?? min;
         const clampedVal = Math.min(Math.max(rawVal, min), max);
         const step = Math.max(0.0001, asFiniteNumber(inp.step) ?? 1);
         return [
@@ -514,16 +714,13 @@ export function validateAndNormalizeWidget(rawInput: unknown): WidgetValidationR
         warnings,
         widget: {
           type: 'calculator',
-          schemaVersion,
-          title,
-          subtitle,
-          persistState,
+          ...baseFields,
           variant,
           inputs,
           formula,
           resultLabel: asCleanString(rawInput.resultLabel, 80) || undefined,
-          prefix: asCleanString(rawInput.prefix, 10) || undefined,
-          suffix: asCleanString(rawInput.suffix, 10) || undefined,
+          prefix: asCleanString(rawInput.prefix ?? rawInput.outputPrefix, 10) || undefined,
+          suffix: asCleanString(rawInput.suffix ?? rawInput.outputSuffix, 10) || undefined,
           outputs: outputs.length > 0 ? outputs : undefined,
           initialValues: Object.keys(initialValues).length > 0 ? initialValues : undefined,
         },
@@ -566,10 +763,7 @@ export function validateAndNormalizeWidget(rawInput: unknown): WidgetValidationR
         warnings,
         widget: {
           type: 'form',
-          schemaVersion,
-          title,
-          subtitle,
-          persistState,
+          ...baseFields,
           submitLabel: asCleanString(rawInput.submitLabel, 60) || undefined,
           fields,
         },
@@ -590,7 +784,7 @@ export function validateAndNormalizeWidget(rawInput: unknown): WidgetValidationR
           {
             id: asCleanString(opt.id, 64) || `opt_${idx + 1}`,
             label,
-            description: asCleanString(opt.description, 240) || undefined,
+            description: asCleanString(opt.description ?? opt.detail, 240) || undefined,
             isCorrect: typeof opt.isCorrect === 'boolean' ? opt.isCorrect : undefined,
           },
         ];
@@ -600,10 +794,7 @@ export function validateAndNormalizeWidget(rawInput: unknown): WidgetValidationR
         warnings,
         widget: {
           type: 'question',
-          schemaVersion,
-          title,
-          subtitle,
-          persistState,
+          ...baseFields,
           question: questionText || 'Please choose an option:',
           options,
           isMultiSelect: Boolean(rawInput.isMultiSelect ?? rawInput.multiSelect),
@@ -635,7 +826,7 @@ export function validateAndNormalizeWidget(rawInput: unknown): WidgetValidationR
             {
               id: asCleanString(opt.id, 64) || `q${qIdx}_o${oIdx}`,
               label,
-              description: asCleanString(opt.description, 200) || undefined,
+              description: asCleanString(opt.description ?? opt.detail, 200) || undefined,
               isCorrect: Boolean(opt.isCorrect ?? opt.correct),
             },
           ];
@@ -657,10 +848,7 @@ export function validateAndNormalizeWidget(rawInput: unknown): WidgetValidationR
         warnings,
         widget: {
           type: 'quiz',
-          schemaVersion,
-          title,
-          subtitle,
-          persistState,
+          ...baseFields,
           questions,
           instantFeedback: rawInput.instantFeedback !== false,
         },
@@ -691,7 +879,7 @@ export function validateAndNormalizeWidget(rawInput: unknown): WidgetValidationR
       return {
         ok: true,
         warnings,
-        widget: { type: 'flashcard', schemaVersion, title, subtitle, persistState, cards },
+        widget: { type: 'flashcard', ...baseFields, cards },
       };
     }
 
@@ -742,7 +930,7 @@ export function validateAndNormalizeWidget(rawInput: unknown): WidgetValidationR
       return {
         ok: true,
         warnings,
-        widget: { type: 'kanban', schemaVersion, title, subtitle, persistState, columns, cards },
+        widget: { type: 'kanban', ...baseFields, columns, cards },
       };
     }
 
@@ -772,10 +960,7 @@ export function validateAndNormalizeWidget(rawInput: unknown): WidgetValidationR
         warnings,
         widget: {
           type: 'data_explorer',
-          schemaVersion,
-          title,
-          subtitle,
-          persistState,
+          ...baseFields,
           columns,
           rows,
           defaultView: rawInput.defaultView === 'chart' ? 'chart' : 'table',

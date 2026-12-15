@@ -12,26 +12,32 @@ export const questionBuilderSkill: SkillDefinition = {
     type: 'question',
     question: 'Which frontend framework do you want to use for the customer portal?',
     isMultiSelect: false,
+    appearance: {
+      palette: 'warm',
+      preset: 'minimal',
+      size: 'compact',
+    },
     options: [
-      { id: 'react', label: 'React / Next.js', detail: 'Rich ecosystem, server components, widespread adoption' },
-      { id: 'vue', label: 'Vue 3 / Nuxt', detail: 'Approachable reactivity with clean single-file components' },
-      { id: 'svelte', label: 'Svelte / SvelteKit', detail: 'Zero-runtime compiler with ultra-low bundle sizes' }
-    ]
+      { id: 'react', label: 'React / Next.js', description: 'Rich ecosystem, server components, widespread adoption' },
+      { id: 'vue', label: 'Vue 3 / Nuxt', description: 'Approachable reactivity with clean single-file components' },
+      { id: 'svelte', label: 'Svelte / SvelteKit', description: 'Zero-runtime compiler with ultra-low bundle sizes' },
+    ],
   },
   systemPromptInstructions: `
 ### SKILL: In-Chat Question & Choice Builder (type: "question")
 - When you need to ask clarifying questions, present architectural forks, or let the user choose a direction, output an interactive question card.
-- The user can click an option directly in chat, which automatically sends the answer back to you.
+- Use \`preset: "minimal"\` or \`"editorial"\` with \`size: "compact"\` for quick clarifying decisions.
 - Format strictly as a valid json codeblock with \`\`\`widget tag:
 \`\`\`widget
 {
   "type": "question",
   "question": "What primary database engine would you like to use?",
   "isMultiSelect": false,
+  "appearance": { "palette": "warm", "preset": "minimal", "size": "compact" },
   "options": [
-    { "id": "pg", "label": "PostgreSQL", "detail": "ACID compliant, relational with JSONB indexing" },
-    { "id": "sqlite", "label": "SQLite / LibSQL", "detail": "Ultra-lightweight embedded database, zero operations" },
-    { "id": "redis", "label": "Redis Key-Value", "detail": "In-memory caching and session state" }
+    { "id": "pg", "label": "PostgreSQL", "description": "ACID compliant, relational with JSONB indexing" },
+    { "id": "sqlite", "label": "SQLite / LibSQL", "description": "Ultra-lightweight embedded database, zero operations" },
+    { "id": "redis", "label": "Redis Key-Value", "description": "In-memory caching and session state" }
   ]
 }
 \`\`\`
@@ -43,5 +49,5 @@ export const questionBuilderSkill: SkillDefinition = {
       Array.isArray(payload.options) &&
       payload.options.length >= 2
     );
-  }
+  },
 };

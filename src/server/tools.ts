@@ -13,6 +13,7 @@ import {
   summarizeFileStructure,
   validateServerAttachments,
 } from '../lib/fileUpload.ts';
+import { parseUploadedFilesBatch } from './fileExpert.ts';
 import type { ToolId } from '../assistant/capabilities.ts';
 
 export interface ToolExecutionResult<T = unknown> {
@@ -41,7 +42,19 @@ export interface CalculatorToolOutput {
 
 export interface FileInspectToolOutput {
   files: AttachedFilePayload[];
-  summaries: { name: string; summary: string; truncated: boolean }[];
+  summaries: {
+    name: string;
+    extension: string;
+    category: string;
+    summary: string;
+    truncated: boolean;
+    partialNote?: string;
+    statsSummary?: string;
+    pageCount?: number;
+    sheetNames?: string[];
+    headings?: string[];
+    slideCount?: number;
+  }[];
   promptBlock: string;
   warnings: string[];
 }
@@ -182,26 +195,61 @@ export const safeCalculatorTool: ToolDefinition<{ expression: string }, Calculat
   },
 };
 
-export const inspectUploadedFilesTool: ToolDefinition<{ attachments: unknown }, FileInspectToolOutput> = {
+export const inspectUploadedFilesTool: ToolDefinition<
+  { attachments: unknown[]; userQuery?: string },
+  FileInspectToolOutput
+> = {
   id: 'inspect_uploaded_files',
-  name: 'Uploaded File Inspector',
-  description: 'Validates uploaded UTF-8 files and extracts structural summaries and bounded prompt context.',
-  timeoutMs: 2000,
+  name: 'File Expert Inspector',
+  description: 'Validates uploaded PDF, DOCX, XLSX, PPTX, CSV, JSON, and code files, extracts structural sections, computes statistics, and prepares targeted prompt context.',
+  timeoutMs: 15000,
   validateInput(input: unknown) {
     if (!input || typeof input !== 'object' || !Array.isArray((input as any).attachments)) {
       return { valid: false, error: 'File inspector requires an attachments array.' };
     }
-    return { valid: true, data: { attachments: (input as any).attachments } };
+    return {
+      valid: true,
+      data: {
+        attachments: (input as any).attachments,
+        userQuery: typeof (input as any).userQuery === 'string' ? (input as any).userQuery : '',
+      },
+    };
   },
   async execute(input) {
     const start = Date.now();
-    const { valid, errors } = validateServerAttachments(input.attachments);
+
+    const hasRawBinaryPayloads = input.attachments.some(
+      a => a && typeof a === 'object' && typeof (a as any).base64Data === 'string'
+    );
+
+    let valid: AttachedFilePayload[] = [];
+    let errors: string[] = [];
+
+    if (hasRawBinaryPayloads) {
+      const batch = await parseUploadedFilesBatch(input.attachments);
+      valid = batch.files;
+      errors = [...batch.errors, ...batch.warnings];
+    } else {
+      const validated = validateServerAttachments(input.attachments);
+      valid = validated.valid;
+      errors = validated.errors;
+    }
+
     const summaries = valid.map(f => ({
       name: f.name,
-      summary: summarizeFileStructure(f),
+      extension: f.extension,
+      category: f.category || 'text',
+      summary: f.structureSummary || summarizeFileStructure(f),
       truncated: Boolean(f.truncated),
+      partialNote: f.partialNote,
+      statsSummary: f.metadata?.statsSummary,
+      pageCount: f.metadata?.pageCount,
+      sheetNames: f.metadata?.sheetNames,
+      headings: f.metadata?.headings,
+      slideCount: f.metadata?.slideCount,
     }));
-    const promptBlock = formatAttachmentsForPrompt(valid);
+
+    const promptBlock = formatAttachmentsForPrompt(valid, input.userQuery || '');
     const durationMs = Math.max(1, Date.now() - start);
 
     if (valid.length === 0) {
@@ -218,7 +266,7 @@ export const inspectUploadedFilesTool: ToolDefinition<{ attachments: unknown }, 
     return {
       ok: true,
       toolId: 'inspect_uploaded_files',
-      summary: `Validated ${valid.length} file${valid.length === 1 ? '' : 's'}`,
+      summary: `Extracted ${valid.length} file${valid.length === 1 ? '' : 's'}`,
       data: {
         files: valid,
         summaries,

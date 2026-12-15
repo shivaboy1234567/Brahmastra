@@ -1,13 +1,15 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Check, CheckCircle2, HelpCircle, RotateCcw, Send, XCircle } from 'lucide-react';
+import { resolveWidgetAppearance } from '../../lib/widgets/appearance.ts';
 import type { QuestionWidgetData } from '../../lib/widgets/types.ts';
 import {
-  WIDGET_BTN_PRIMARY,
   WIDGET_BTN_SECONDARY,
-  WIDGET_CARD_CLASS,
-  WIDGET_FOOTER_CLASS,
+  WidgetCard,
   WidgetEmptyState,
+  WidgetFooter,
   WidgetHeader,
+  WidgetPrimaryButton,
+  useDarkMode,
 } from './WidgetShell.tsx';
 import type { WidgetRuntimeContextProps } from './widgetProps.ts';
 
@@ -20,6 +22,9 @@ export const QuestionsWidget: React.FC<Props> = ({
   widgetId,
   onEmitAction,
 }) => {
+  const isDark = useDarkMode();
+  const theme = useMemo(() => resolveWidgetAppearance(widget.appearance, isDark), [widget.appearance, isDark]);
+
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [checkedFeedback, setCheckedFeedback] = useState(false);
 
@@ -47,22 +52,25 @@ export const QuestionsWidget: React.FC<Props> = ({
 
   if (widget.options.length === 0) {
     return (
-      <div className={WIDGET_CARD_CLASS}>
+      <WidgetCard appearance={widget.appearance}>
         <WidgetHeader
+          appearance={widget.appearance}
           icon={<HelpCircle className="w-4 h-4" />}
           title={widget.title || 'Interactive Question'}
+          subtitle={widget.subtitle}
         />
         <WidgetEmptyState
           title="No selectable options provided"
           description="Provide answer options so users can select and submit a response."
         />
-      </div>
+      </WidgetCard>
     );
   }
 
   return (
-    <div className={WIDGET_CARD_CLASS}>
+    <WidgetCard appearance={widget.appearance}>
       <WidgetHeader
+        appearance={widget.appearance}
         icon={<HelpCircle className="w-4 h-4" />}
         title={widget.question}
         subtitle={widget.subtitle}
@@ -75,7 +83,7 @@ export const QuestionsWidget: React.FC<Props> = ({
         }
       />
 
-      <div className="p-4 space-y-2">
+      <div className={`${theme.densityTokens.bodyPad} space-y-2`}>
         {widget.options.map(opt => {
           const isSelected = selectedIds.includes(opt.id);
           const showCorrectness = checkedFeedback && widget.quizMode && typeof opt.isCorrect === 'boolean';
@@ -85,31 +93,43 @@ export const QuestionsWidget: React.FC<Props> = ({
               key={opt.id}
               type="button"
               onClick={() => toggleOption(opt.id)}
-              className={`w-full p-3 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+              style={
+                !showCorrectness && isSelected
+                  ? { backgroundColor: theme.accentSoft, borderColor: theme.accentColor }
+                  : undefined
+              }
+              className={`w-full p-3 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E] ${
                 showCorrectness
                   ? opt.isCorrect
                     ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-400'
                     : isSelected
                       ? 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-400'
-                      : 'border-stone-200 dark:border-stone-800'
+                      : 'border-[var(--border-hairline)]'
                   : isSelected
-                    ? 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-400'
-                    : 'border-stone-200 dark:border-stone-800 hover:border-stone-300 dark:hover:border-stone-700'
+                    ? ''
+                    : 'border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
               }`}
             >
               <span
-                className={`mt-0.5 w-4 h-4 ${widget.isMultiSelect ? 'rounded-md' : 'rounded-full'} border flex items-center justify-center shrink-0 ${
+                style={
                   isSelected
-                    ? 'bg-amber-400 border-amber-400 text-stone-950'
-                    : 'border-stone-300 dark:border-stone-600'
+                    ? {
+                        backgroundColor: theme.accentColor,
+                        borderColor: theme.accentColor,
+                        color: theme.accentTextColor,
+                      }
+                    : undefined
+                }
+                className={`mt-0.5 w-4 h-4 ${widget.isMultiSelect ? 'rounded-md' : 'rounded-full'} border flex items-center justify-center shrink-0 ${
+                  isSelected ? '' : 'border-[var(--border-strong)]'
                 }`}
               >
                 {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
               </span>
               <div className="flex-1 min-w-0">
-                <p className="text-xs font-medium text-stone-900 dark:text-stone-100">{opt.label}</p>
+                <p className="text-xs font-medium text-[#18181A] dark:text-[#F3F3F0]">{opt.label}</p>
                 {opt.description && (
-                  <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">{opt.description}</p>
+                  <p className="text-[11px] text-[#5C5C57] dark:text-[#A4A4A0] mt-0.5">{opt.description}</p>
                 )}
               </div>
               {showCorrectness && opt.isCorrect && (
@@ -138,7 +158,7 @@ export const QuestionsWidget: React.FC<Props> = ({
         )}
       </div>
 
-      <div className={WIDGET_FOOTER_CLASS}>
+      <WidgetFooter appearance={widget.appearance}>
         {widget.quizMode ? (
           <button
             type="button"
@@ -149,15 +169,16 @@ export const QuestionsWidget: React.FC<Props> = ({
             Check answer
           </button>
         ) : (
-          <span className="text-[11px] text-stone-400">
+          <span className="text-[11px] text-[#8A8A84] dark:text-[#777A80]">
             {selectedOptions.length > 0
               ? `Selected: ${selectedOptions.map(o => o.label).join(', ')}`
               : 'Choose an option'}
           </span>
         )}
 
-        <button
+        <WidgetPrimaryButton
           type="button"
+          appearance={widget.appearance}
           disabled={selectedIds.length === 0}
           onClick={() => {
             const answerLabels = selectedOptions.map(o => o.label).join(', ');
@@ -173,12 +194,11 @@ export const QuestionsWidget: React.FC<Props> = ({
               },
             });
           }}
-          className={WIDGET_BTN_PRIMARY}
         >
           <Send className="w-3.5 h-3.5" />
           <span>Send choice</span>
-        </button>
-      </div>
-    </div>
+        </WidgetPrimaryButton>
+      </WidgetFooter>
+    </WidgetCard>
   );
 };

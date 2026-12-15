@@ -10,19 +10,21 @@ import {
   Table as TableIcon,
 } from 'lucide-react';
 import type { DataExplorerWidgetData } from '../../lib/widgets/types.ts';
+import { resolveWidgetAppearance } from '../../lib/widgets/appearance.ts';
 import {
   buildCsvContent,
   computeNumericColumnStats,
   queryTableData,
 } from '../../lib/widgets/helpers.ts';
 import {
-  WIDGET_BTN_PRIMARY,
   WIDGET_BTN_SECONDARY,
-  WIDGET_CARD_CLASS,
-  WIDGET_FOOTER_CLASS,
   WIDGET_INPUT_CLASS,
+  WidgetCard,
   WidgetEmptyState,
+  WidgetFooter,
   WidgetHeader,
+  WidgetPrimaryButton,
+  useDarkMode,
 } from './WidgetShell.tsx';
 import type { WidgetRuntimeContextProps } from './widgetProps.ts';
 
@@ -35,6 +37,9 @@ export const DataExplorerWidget: React.FC<Props> = ({
   widgetId,
   onEmitAction,
 }) => {
+  const isDark = useDarkMode();
+  const theme = useMemo(() => resolveWidgetAppearance(widget.appearance, isDark), [widget.appearance, isDark]);
+
   const numericColIndices = useMemo(() => {
     const indices: number[] = [];
     for (let c = 0; c < widget.columns.length; c++) {
@@ -108,22 +113,6 @@ export const DataExplorerWidget: React.FC<Props> = ({
     URL.revokeObjectURL(url);
   };
 
-  if (widget.columns.length === 0) {
-    return (
-      <div className={WIDGET_CARD_CLASS}>
-        <WidgetHeader
-          icon={<Database className="w-4 h-4" />}
-          title={widget.title || 'Data Explorer'}
-          subtitle={widget.subtitle}
-        />
-        <WidgetEmptyState
-          title="No dataset provided"
-          description="Supply structured columns and rows to explore, aggregate, and chart your dataset."
-        />
-      </div>
-    );
-  }
-
   const chartPoints = useMemo(() => {
     if (selectedMetricCol < 0) return [];
     return queried.filteredRows.slice(0, 20).flatMap((row, idx) => {
@@ -138,25 +127,48 @@ export const DataExplorerWidget: React.FC<Props> = ({
     });
   }, [queried.filteredRows, selectedMetricCol, selectedLabelCol]);
 
+  if (widget.columns.length === 0) {
+    return (
+      <WidgetCard appearance={widget.appearance}>
+        <WidgetHeader
+          appearance={widget.appearance}
+          icon={<Database className="w-4 h-4" />}
+          title={widget.title || 'Data Explorer'}
+          subtitle={widget.subtitle}
+        />
+        <WidgetEmptyState
+          title="No dataset provided"
+          description="Supply structured columns and rows to explore, aggregate, and chart your dataset."
+        />
+      </WidgetCard>
+    );
+  }
+
   const chartMax = Math.max(1, ...chartPoints.map(p => p.value));
 
   return (
-    <div className={WIDGET_CARD_CLASS}>
+    <WidgetCard appearance={widget.appearance}>
       <WidgetHeader
+        appearance={widget.appearance}
         icon={<Database className="w-4 h-4" />}
         title={widget.title || 'Dataset Explorer'}
         subtitle={widget.subtitle}
         meta={`${queried.filteredRows.length} / ${widget.rows.length} rows`}
         actions={
           <>
-            <div className="inline-flex items-center rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 p-0.5">
+            <div className="inline-flex items-center rounded-lg border border-[var(--border-hairline)] bm-card p-0.5">
               <button
                 type="button"
                 onClick={() => setViewMode('table')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                style={
                   viewMode === 'table'
-                    ? 'bg-amber-400 text-stone-950 font-semibold'
-                    : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white'
+                    ? { backgroundColor: theme.accentColor, color: theme.accentTextColor }
+                    : undefined
+                }
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E] ${
+                  viewMode === 'table'
+                    ? 'font-semibold'
+                    : 'text-[#5C5C57] dark:text-[#A4A4A0] hover:text-[#18181A] dark:hover:text-[#F3F3F0]'
                 }`}
               >
                 <TableIcon className="w-3.5 h-3.5" />
@@ -166,10 +178,15 @@ export const DataExplorerWidget: React.FC<Props> = ({
                 type="button"
                 disabled={numericColIndices.length === 0}
                 onClick={() => setViewMode('chart')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                style={
                   viewMode === 'chart'
-                    ? 'bg-amber-400 text-stone-950 font-semibold'
-                    : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white'
+                    ? { backgroundColor: theme.accentColor, color: theme.accentTextColor }
+                    : undefined
+                }
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E] ${
+                  viewMode === 'chart'
+                    ? 'font-semibold'
+                    : 'text-[#5C5C57] dark:text-[#A4A4A0] hover:text-[#18181A] dark:hover:text-[#F3F3F0]'
                 }`}
               >
                 <BarChart3 className="w-3.5 h-3.5" />
@@ -185,9 +202,9 @@ export const DataExplorerWidget: React.FC<Props> = ({
       />
 
       {/* Search + Numeric Metric Selector */}
-      <div className="px-4 py-2.5 border-b border-[var(--border-hairline)] flex flex-wrap items-center gap-2">
+      <div className={`${theme.densityTokens.sectionPad} border-b border-[var(--border-hairline)] flex flex-wrap items-center gap-2`}>
         <div className="relative flex-1 min-w-[160px]">
-          <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-[#8A8A84] dark:text-[#777A80] absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
@@ -197,7 +214,7 @@ export const DataExplorerWidget: React.FC<Props> = ({
             }}
             placeholder="Search records…"
             aria-label="Search dataset"
-            className={`${WIDGET_INPUT_CLASS} w-full pl-8 bg-stone-50/70 dark:bg-stone-800/50`}
+            className={`${WIDGET_INPUT_CLASS} w-full pl-8`}
           />
         </div>
 
@@ -234,34 +251,34 @@ export const DataExplorerWidget: React.FC<Props> = ({
 
       {/* Grounded Summary Stats Strip */}
       {activeStats && (
-        <div className="px-4 py-2.5 border-b border-[var(--border-hairline)] bg-stone-50/60 dark:bg-stone-800/25 grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+        <div className={`${theme.densityTokens.sectionPad} border-b border-[var(--border-hairline)] bm-surface-subtle grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs`}>
           <div>
-            <span className="text-[11px] text-stone-400 block">Count</span>
-            <span className="font-mono tabular-nums font-semibold text-stone-800 dark:text-stone-100">
+            <span className="text-[11px] text-[#8A8A84] dark:text-[#777A80] block">Count</span>
+            <span className="font-mono tabular-nums font-semibold text-[#18181A] dark:text-[#F3F3F0]">
               {activeStats.count}
             </span>
           </div>
           <div>
-            <span className="text-[11px] text-stone-400 block">Min</span>
-            <span className="font-mono tabular-nums font-semibold text-stone-800 dark:text-stone-100">
+            <span className="text-[11px] text-[#8A8A84] dark:text-[#777A80] block">Min</span>
+            <span className="font-mono tabular-nums font-semibold text-[#18181A] dark:text-[#F3F3F0]">
               {activeStats.min.toLocaleString(undefined, { maximumFractionDigits: 2 })}
             </span>
           </div>
           <div>
-            <span className="text-[11px] text-stone-400 block">Max</span>
-            <span className="font-mono tabular-nums font-semibold text-stone-800 dark:text-stone-100">
+            <span className="text-[11px] text-[#8A8A84] dark:text-[#777A80] block">Max</span>
+            <span className="font-mono tabular-nums font-semibold text-[#18181A] dark:text-[#F3F3F0]">
               {activeStats.max.toLocaleString(undefined, { maximumFractionDigits: 2 })}
             </span>
           </div>
           <div>
-            <span className="text-[11px] text-stone-400 block">Average</span>
-            <span className="font-mono tabular-nums font-semibold text-stone-800 dark:text-stone-100">
+            <span className="text-[11px] text-[#8A8A84] dark:text-[#777A80] block">Average</span>
+            <span className="font-mono tabular-nums font-semibold text-[#18181A] dark:text-[#F3F3F0]">
               {activeStats.avg.toLocaleString(undefined, { maximumFractionDigits: 2 })}
             </span>
           </div>
           <div>
-            <span className="text-[11px] text-stone-400 block">Sum</span>
-            <span className="font-mono tabular-nums font-semibold text-stone-800 dark:text-stone-100">
+            <span className="text-[11px] text-[#8A8A84] dark:text-[#777A80] block">Sum</span>
+            <span className="font-mono tabular-nums font-semibold text-[#18181A] dark:text-[#F3F3F0]">
               {activeStats.sum.toLocaleString(undefined, { maximumFractionDigits: 2 })}
             </span>
           </div>
@@ -277,30 +294,31 @@ export const DataExplorerWidget: React.FC<Props> = ({
           onAction={() => setSearchQuery('')}
         />
       ) : viewMode === 'chart' ? (
-        <div className="p-4 space-y-2.5">
+        <div className={`${theme.densityTokens.bodyPad} space-y-2.5`}>
           {chartPoints.length === 0 ? (
             <WidgetEmptyState
               title="No numeric rows to chart"
               description="Switch back to Table view or select a numeric column."
             />
           ) : (
-            <div className="space-y-2.5">
+            <div className={theme.densityTokens.rowGap}>
               {chartPoints.map((pt, idx) => {
                 const widthPct = Math.max(2, Math.round((Math.max(0, pt.value) / chartMax) * 100));
+                const barColor = theme.seriesColors[idx % theme.seriesColors.length];
                 return (
                   <div key={idx} className="space-y-1">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-stone-700 dark:text-stone-200 truncate max-w-[65%]">
+                      <span className="text-[#5C5C57] dark:text-[#D5D5D0] truncate max-w-[65%]">
                         {pt.label}
                       </span>
-                      <span className="font-mono tabular-nums font-semibold text-stone-900 dark:text-stone-100">
+                      <span className="font-mono tabular-nums font-semibold text-[#18181A] dark:text-[#F3F3F0]">
                         {pt.value.toLocaleString(undefined, { maximumFractionDigits: 2 })}
                       </span>
                     </div>
-                    <div className="h-2.5 w-full rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden">
+                    <div className="h-2.5 w-full rounded-full bg-[#F6F5F0] dark:bg-[#24262A] overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-amber-400 transition-all"
-                        style={{ width: `${widthPct}%` }}
+                        className="h-full rounded-full transition-all"
+                        style={{ width: `${widthPct}%`, backgroundColor: barColor }}
                       />
                     </div>
                   </div>
@@ -312,34 +330,38 @@ export const DataExplorerWidget: React.FC<Props> = ({
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-stone-100/80 dark:bg-stone-800/70 border-b border-[var(--border-hairline)]">
+            <thead className="bg-[#F6F5F0]/80 dark:bg-[#24262A]/65 border-b border-[var(--border-hairline)]">
               <tr>
-                {widget.columns.map((col, idx) => (
-                  <th key={idx} className="px-3.5 py-2.5 font-semibold text-stone-800 dark:text-stone-200 whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => handleSort(idx)}
-                      className="inline-flex items-center gap-1 cursor-pointer hover:text-amber-600 dark:hover:text-amber-400 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                    >
-                      <span>{col}</span>
-                      {sortColIdx === idx &&
-                        (sortDir === 'asc' ? (
-                          <ArrowUp className="w-3 h-3 text-amber-500" />
-                        ) : (
-                          <ArrowDown className="w-3 h-3 text-amber-500" />
-                        ))}
-                    </button>
-                  </th>
-                ))}
+                {widget.columns.map((col, idx) => {
+                  const isSorted = sortColIdx === idx;
+                  return (
+                    <th key={idx} className={`${theme.densityTokens.cellPad} font-semibold text-[#18181A] dark:text-[#F3F3F0] whitespace-nowrap`}>
+                      <button
+                        type="button"
+                        onClick={() => handleSort(idx)}
+                        style={isSorted ? { color: theme.accentColor } : undefined}
+                        className="inline-flex items-center gap-1 cursor-pointer hover:opacity-80 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E]"
+                      >
+                        <span>{col}</span>
+                        {isSorted &&
+                          (sortDir === 'asc' ? (
+                            <ArrowUp className="w-3 h-3" style={{ color: theme.accentColor }} />
+                          ) : (
+                            <ArrowDown className="w-3 h-3" style={{ color: theme.accentColor }} />
+                          ))}
+                      </button>
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-hairline)]">
               {queried.pagedRows.map((row, rIdx) => (
-                <tr key={rIdx} className="hover:bg-stone-50/70 dark:hover:bg-stone-800/35">
+                <tr key={rIdx} className="hover:bg-[#F6F5F0]/60 dark:hover:bg-[#24262A]/40">
                   {widget.columns.map((_, cIdx) => (
                     <td
                       key={cIdx}
-                      className="px-3.5 py-2 text-stone-700 dark:text-stone-300 tabular-nums whitespace-nowrap"
+                      className={`${theme.densityTokens.cellPad} text-[#5C5C57] dark:text-[#D5D5D0] tabular-nums whitespace-nowrap`}
                     >
                       {String(row[cIdx] ?? '—')}
                     </td>
@@ -351,7 +373,7 @@ export const DataExplorerWidget: React.FC<Props> = ({
         </div>
       )}
 
-      <div className={WIDGET_FOOTER_CLASS}>
+      <WidgetFooter appearance={widget.appearance}>
         <div className="flex items-center gap-2">
           {queried.totalPages > 1 && viewMode === 'table' && (
             <>
@@ -363,7 +385,7 @@ export const DataExplorerWidget: React.FC<Props> = ({
               >
                 Prev
               </button>
-              <span className="text-[11px] tabular-nums text-stone-500 dark:text-stone-400">
+              <span className="text-[11px] tabular-nums text-[#8A8A84] dark:text-[#777A80]">
                 {queried.safePage}/{queried.totalPages}
               </span>
               <button
@@ -377,8 +399,9 @@ export const DataExplorerWidget: React.FC<Props> = ({
             </>
           )}
         </div>
-        <button
+        <WidgetPrimaryButton
           type="button"
+          appearance={widget.appearance}
           disabled={queried.filteredRows.length === 0}
           onClick={() => {
             const metricName = selectedMetricCol >= 0 ? widget.columns[selectedMetricCol] : undefined;
@@ -399,12 +422,11 @@ export const DataExplorerWidget: React.FC<Props> = ({
               },
             });
           }}
-          className={WIDGET_BTN_PRIMARY}
         >
           <Send className="w-3.5 h-3.5" />
           <span>Analyze with assistant</span>
-        </button>
-      </div>
-    </div>
+        </WidgetPrimaryButton>
+      </WidgetFooter>
+    </WidgetCard>
   );
 };

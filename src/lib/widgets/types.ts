@@ -40,12 +40,43 @@ export interface WidgetActionEvent {
   data: Record<string, unknown>;
 }
 
+export type WidgetPalette =
+  | 'warm'
+  | 'ocean'
+  | 'forest'
+  | 'sunset'
+  | 'violet'
+  | 'monochrome';
+
+export type WidgetSize = 'compact' | 'standard' | 'wide';
+export type WidgetDensity = 'compact' | 'comfortable' | 'spacious';
+export type WidgetPreset =
+  | 'minimal'
+  | 'editorial'
+  | 'dashboard'
+  | 'playful'
+  | 'professional';
+export type WidgetEmphasis = 'subtle' | 'balanced' | 'bold';
+
+export interface WidgetAppearance {
+  palette?: WidgetPalette;
+  primaryColor?: string;
+  secondaryColor?: string;
+  accentColor?: string;
+  colors?: string[];
+  size?: WidgetSize;
+  density?: WidgetDensity;
+  preset?: WidgetPreset;
+  emphasis?: WidgetEmphasis;
+}
+
 export interface WidgetBaseData {
   type: WidgetType;
   schemaVersion: WidgetSchemaVersion;
   title?: string;
   subtitle?: string;
   persistState?: boolean;
+  appearance?: WidgetAppearance;
 }
 
 export type ChecklistPriority = 'low' | 'medium' | 'high';
@@ -105,6 +136,9 @@ export interface SvgWidgetData extends WidgetBaseData {
 }
 
 export type ChartKind = 'bar' | 'line' | 'area' | 'pie' | 'donut' | 'comparison';
+export type ChartOrientation = 'vertical' | 'horizontal';
+export type ChartLegendPosition = 'top' | 'bottom' | 'right';
+export type ChartValueFormat = 'auto' | 'compact' | 'standard' | 'currency' | 'percent';
 
 export interface ChartDatum {
   label: string;
@@ -123,6 +157,16 @@ export interface ChartWidgetData extends WidgetBaseData {
   secondarySeriesLabel?: string;
   valuePrefix?: string;
   valueSuffix?: string;
+  orientation?: ChartOrientation;
+  height?: number;
+  showLegend?: boolean;
+  legendPosition?: ChartLegendPosition;
+  showGrid?: boolean;
+  showDataLabels?: boolean;
+  showAxisLabels?: boolean;
+  valueFormat?: ChartValueFormat;
+  primaryColor?: string;
+  secondaryColor?: string;
 }
 
 export type CalculatorVariant = 'custom' | 'split_bill' | 'loan' | 'compound_interest';
