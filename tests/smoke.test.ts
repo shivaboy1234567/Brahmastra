@@ -2203,6 +2203,15 @@ describe('Tavily Native Web Search & NVIDIA Tool-Calling Integration', () => {
     assert.ok(messageItemCode.includes('isSafeCitationUrl'));
     assert.ok(messageItemCode.includes('src.publishedDate'));
 
+    // Redesigned compact Sources section requirements
+    assert.ok(messageItemCode.includes('SourceFavicon'), 'SourceFavicon component must be defined');
+    assert.ok(messageItemCode.includes('aria-expanded={isSourcesExpanded}'), 'Must have aria-expanded toggle button');
+    assert.ok(messageItemCode.includes('safeSources.slice(0, 4)'), 'Must render overlapping favicon stack of first 3-4 sources');
+    assert.ok(messageItemCode.includes('divide-y divide-[var(--border-hairline)]'), 'Must use hairline dividers, not individual cards');
+    assert.ok(messageItemCode.includes('safeSources.length <= 3'), 'Must expand immediately for 3 or fewer sources');
+    assert.ok(messageItemCode.includes('View all'), 'Must include View all toggle button text');
+    assert.ok(messageItemCode.includes('Show less'), 'Must include Show less toggle button text');
+
     // Never expose TAVILY_API_KEY in client files
     assert.strictEqual(messageItemCode.includes('TAVILY_API_KEY'), false);
     assert.strictEqual(workspaceCode.includes('TAVILY_API_KEY'), false);

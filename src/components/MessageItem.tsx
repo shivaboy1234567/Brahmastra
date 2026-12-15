@@ -99,6 +99,36 @@ export function extractThinkingAndDisplay(
   };
 }
 
+export const SourceFavicon: React.FC<{ domain: string; className?: string }> = ({
+  domain,
+  className = 'w-4 h-4',
+}) => {
+  const [hasError, setHasError] = useState(false);
+  const prevDomainRef = useRef(domain);
+
+  if (prevDomainRef.current !== domain) {
+    prevDomainRef.current = domain;
+    if (hasError) {
+      setHasError(false);
+    }
+  }
+
+  if (hasError || !domain) {
+    return <Globe className={`${className} text-[#8A8A84] dark:text-[#777A80] shrink-0`} />;
+  }
+
+  return (
+    <img
+      src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=32`}
+      alt=""
+      aria-hidden="true"
+      loading="lazy"
+      onError={() => setHasError(true)}
+      className={`${className} rounded-xs shrink-0 object-contain`}
+    />
+  );
+};
+
 export const MessageItem: React.FC<MessageItemProps> = ({
   message,
   userId,
@@ -114,6 +144,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   const [copied, setCopied] = useState(false);
   const [showThinking, setShowThinking] = useState(false);
   const [showCompactSearches, setShowCompactSearches] = useState(false);
+  const [userExpandedSources, setUserExpandedSources] = useState<boolean | null>(null);
   const [feedback, setFeedback] = useState<'up' | 'down' | null>(null);
   const [sharedToast, setSharedToast] = useState(false);
 
@@ -138,6 +169,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   const searchActivities = (message.activities || []).filter(a => a.type === 'search');
   const activeSearchActivity = searchActivities.find(a => a.status === 'running');
   const safeSources = (message.sources || []).filter(src => isSafeCitationUrl(src.url));
+  const isSourcesExpanded = userExpandedSources !== null ? userExpandedSources : safeSources.length <= 3;
 
   // Live thinking timer stopwatch
   const thinkStartRef = useRef<number>(Date.now());
@@ -496,47 +528,91 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                 aria-label="Sources"
                 className="mt-3 pt-3 border-t border-[var(--border-hairline)] text-xs"
               >
-                <div className="flex items-center gap-2 font-medium text-[#18181A] dark:text-[#F3F3F0] mb-2">
-                  <Globe className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />
-                  <span>Sources</span>
-                  <span className="text-[#8A8A84] dark:text-[#777A80] tabular-nums">· {safeSources.length}</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {safeSources.map((src, i) => {
-                    const domain = extractCitationDomain(src.url, src.domain);
-                    return (
-                      <a
-                        key={`${src.url}-${i}`}
-                        href={src.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-start gap-2.5 p-2.5 rounded-xl bm-surface-subtle border hover:border-[#F5B82E]/70 transition-colors group/item"
-                      >
-                        <span className="text-[11px] font-mono font-semibold text-[#8F5E00] dark:text-[#F5B82E] shrink-0 tabular-nums mt-0.5">
-                          [{i + 1}]
-                        </span>
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <p className="text-xs font-medium text-[#18181A] dark:text-[#F3F3F0] truncate group-hover/item:text-[#8F5E00] dark:group-hover/item:text-[#F5B82E]">
-                            {src.title}
-                          </p>
-                          <div className="flex items-center gap-1.5 text-[11px] text-[#5C5C57] dark:text-[#A4A4A0] truncate">
-                            <span className="font-medium truncate">{domain}</span>
-                            {src.publishedDate && (
-                              <>
-                                <span className="text-[#8A8A84] dark:text-[#777A80]">·</span>
-                                <span className="shrink-0 tabular-nums">{src.publishedDate}</span>
-                              </>
-                            )}
+                {/* Collapsed-by-default summary row (expanded immediately if <= 3 sources) */}
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Globe className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />
+                    <span className="font-medium text-[#18181A] dark:text-[#F3F3F0]">Sources</span>
+                    <span className="text-[#8A8A84] dark:text-[#777A80] tabular-nums">· {safeSources.length}</span>
+
+                    {/* Overlapping favicon stack of the first 3–4 sources */}
+                    <div className="flex items-center -space-x-1.5 shrink-0 pl-1" aria-hidden="true">
+                      {safeSources.slice(0, 4).map((src, idx) => {
+                        const domain = extractCitationDomain(src.url, src.domain);
+                        return (
+                          <div
+                            key={`${src.url}-${idx}`}
+                            className="w-5 h-5 rounded-full bg-[#FAF9F6] dark:bg-[#191A1D] border border-[var(--border-hairline)] flex items-center justify-center p-0.5 shadow-2xs shrink-0 overflow-hidden"
+                            title={domain}
+                          >
+                            <SourceFavicon domain={domain} className="w-3.5 h-3.5" />
                           </div>
-                          <p className="text-[10.5px] font-mono text-[#8A8A84] dark:text-[#777A80] truncate">
-                            {src.url}
-                          </p>
-                        </div>
-                        <ExternalLink className="w-3 h-3 text-[#8A8A84] group-hover/item:text-[#18181A] dark:group-hover/item:text-[#F3F3F0] shrink-0 mt-0.5" />
-                      </a>
-                    );
-                  })}
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* "View all" toggle button with aria-expanded */}
+                  <button
+                    type="button"
+                    onClick={() => setUserExpandedSources(prev => {
+                      const current = prev !== null ? prev : safeSources.length <= 3;
+                      return !current;
+                    })}
+                    aria-expanded={isSourcesExpanded}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[#5C5C57] dark:text-[#A4A4A0] hover:text-[#18181A] dark:hover:text-[#F3F3F0] px-2 py-1 rounded-md hover:bg-black/[0.04] dark:hover:bg-white/[0.05] transition-colors cursor-pointer shrink-0 focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-[#F5B82E]"
+                  >
+                    <span>{isSourcesExpanded ? 'Show less' : 'View all'}</span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                        isSourcesExpanded ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
                 </div>
+
+                {/* Single-column list of compact rows when expanded */}
+                {isSourcesExpanded && (
+                  <div className="mt-2.5 divide-y divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)] bm-surface-subtle overflow-hidden">
+                    {safeSources.map((src, i) => {
+                      const domain = extractCitationDomain(src.url, src.domain);
+                      return (
+                        <a
+                          key={`${src.url}-${i}`}
+                          href={src.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center justify-between gap-3 px-3 py-2 sm:py-2.5 transition-colors hover:bg-black/[0.025] dark:hover:bg-white/[0.035] focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-[#F5B82E] group/item"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <span className="text-[11px] font-mono font-semibold text-[#8F5E00] dark:text-[#F5B82E] shrink-0 tabular-nums">
+                              [{i + 1}]
+                            </span>
+                            <SourceFavicon domain={domain} className="w-4 h-4 shrink-0" />
+                            <div className="min-w-0 flex-1">
+                              <p
+                                title={src.title}
+                                className="text-xs font-medium text-[#18181A] dark:text-[#F3F3F0] truncate group-hover/item:text-[#8F5E00] dark:group-hover/item:text-[#F5B82E] transition-colors"
+                              >
+                                {src.title}
+                              </p>
+                              <div className="flex items-center gap-1.5 text-[11px] text-[#5C5C57] dark:text-[#A4A4A0] truncate">
+                                <span className="truncate">{domain}</span>
+                                {src.publishedDate && (
+                                  <>
+                                    <span className="text-[#8A8A84] dark:text-[#777A80]" aria-hidden="true">·</span>
+                                    <span className="shrink-0 tabular-nums">{src.publishedDate}</span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          <ExternalLink className="w-3.5 h-3.5 text-[#8A8A84] dark:text-[#777A80] group-hover/item:text-[#18181A] dark:group-hover/item:text-[#F3F3F0] shrink-0 transition-colors" />
+                        </a>
+                      );
+                    })}
+                  </div>
+                )}
               </section>
             )}
 
