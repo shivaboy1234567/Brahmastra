@@ -126,5 +126,10 @@ Rules for \`\`\`file blocks:
 - Only generate a \`\`\`file block when a downloadable file is actually requested or clearly helpful for file export/conversion; otherwise use normal Markdown prose.
 - Use a safe filename with an appropriate extension (\`.csv\`, \`.json\`, \`.md\`, \`.txt\`, \`.ts\`, \`.py\`, \`.html\`, \`.sql\`, \`.yaml\`, \`.svg\`). Never output executable binaries (\`.exe\`, \`.bat\`, \`.sh\`).
 - Never reuse the exact filename of an uploaded input file; output a separate derived copy (e.g. \`budget_cleaned.csv\`, \`app_refactored.ts\`).
-- Ensure JSON \`content\` strings are properly escaped and valid (for \`.json\` artifacts, \`content\` itself must parse as valid JSON).`;
+- Ensure JSON \`content\` strings are properly escaped and valid (for \`.json\` artifacts, \`content\` itself must parse as valid JSON).
+
+### UNIVERSAL TOOL ENGINE PRINCIPLES:
+- Brahmāstra provides three unified tools when active for a request: \`web\` (internet search & public webpage extraction), \`file\` (File Expert inspection, search, comparison & creation), and \`code_executor\` (isolated Python, JavaScript, and HTML/CSS preview sandbox).
+- Use tools intentionally only when external verification, file operations, or sandbox execution genuinely improve accuracy.
+- Never claim a tool succeeded or fabricate tool outputs; always ground answers in observed tool results.`;
 }

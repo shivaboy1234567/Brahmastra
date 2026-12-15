@@ -30,10 +30,9 @@ import { SlidingWindowRateLimiter, createRateLimitMiddleware } from './src/serve
 import { detectAssistantCapability } from './src/assistant/capabilities.ts';
 import { buildConversationContext, ContextMessageInput } from './src/assistant/context.ts';
 import {
-  executeRegisteredTool,
+  evaluateDeterministicExpression,
   extractCalculatorExpression,
-  CalculatorToolOutput,
-  FileInspectToolOutput,
+  inspectAttachedFilesBatch,
 } from './src/server/tools.ts';
 import { validateServerAttachments } from './src/lib/fileUpload.ts';
 import { parseUploadedFilesBatch } from './src/server/fileExpert.ts';
@@ -432,16 +431,17 @@ app.post(
           startTime: readStart,
         });
 
-        const inspectResult = await executeRegisteredTool<FileInspectToolOutput>('inspect_uploaded_files', {
-          attachments: hasRawBinaryIncoming ? rawAttachments : validatedIncomingAttachments,
-          userQuery: lastUserMessage,
-        });
+        const inspectResult = await inspectAttachedFilesBatch(
+          hasRawBinaryIncoming ? rawAttachments : validatedIncomingAttachments,
+          lastUserMessage
+        );
         const readEnd = Date.now();
 
-        if (inspectResult.ok && inspectResult.data) {
+        if (inspectResult.ok) {
           emitActivity({
             id: readEventId,
             type: 'file_inspect',
+            toolName: 'file',
             title: `Extracted ${inspectResult.data.files.length} uploaded file${inspectResult.data.files.length === 1 ? '' : 's'}`,
             detail: inspectResult.data.summaries.map(s => s.name).join(', '),
             status: 'completed',
@@ -529,52 +529,29 @@ app.post(
         }
       }
 
-      // 3. Safe deterministic calculation tool (when expression is directly solvable)
+      // 3. Deterministic math fast-path (supplements code_executor when expression is directly solvable)
       let calculatorAddendum = '';
-      if (capability.suggestedTools.includes('safe_calculator')) {
+      if (capability.primary === 'calculations_tools' || capability.suggestedTools.includes('code_executor')) {
         const expr = extractCalculatorExpression(lastUserMessage);
         if (expr) {
           const calcStart = Date.now();
           const calcId = `act_calc_${calcStart}`;
-          emitActivity({
-            id: calcId,
-            type: 'tool_call',
-            title: 'Running Safe Calculator',
-            detail: `Evaluating ${expr}`,
-            status: 'running',
-            startTime: calcStart,
-          });
-
-          const calcResult = await executeRegisteredTool<CalculatorToolOutput>('safe_calculator', {
-            expression: expr,
-          });
+          const calcResult = evaluateDeterministicExpression(expr);
           const calcEnd = Date.now();
 
-          if (calcResult.ok && calcResult.data) {
+          if (calcResult.ok && calcResult.formatted) {
             emitActivity({
               id: calcId,
               type: 'tool_call',
               title: 'Evaluated calculation',
-              detail: `${calcResult.data.expression} = ${calcResult.data.formatted}`,
+              detail: `${calcResult.expression} = ${calcResult.formatted}`,
               status: 'completed',
               startTime: calcStart,
               completedTime: calcEnd,
               durationMs: Math.max(1, calcEnd - calcStart),
-              resultSummary: `Verified numeric result: ${calcResult.data.formatted}`,
+              resultSummary: `Verified numeric result: ${calcResult.formatted}`,
             });
-            calculatorAddendum = `\n\nVERIFIED SAFE CALCULATOR TOOL OUTPUT:\nExpression: ${calcResult.data.expression}\nExact Result: ${calcResult.data.formatted}`;
-          } else {
-            emitActivity({
-              id: calcId,
-              type: 'tool_call',
-              title: 'Calculator tool fallback',
-              detail: calcResult.error || 'Delegating calculation to model',
-              status: 'failed',
-              startTime: calcStart,
-              completedTime: calcEnd,
-              durationMs: Math.max(1, calcEnd - calcStart),
-              error: calcResult.error,
-            });
+            calculatorAddendum = `\n\nVERIFIED ARITHMETIC PRE-CHECK:\nExpression: ${calcResult.expression}\nExact Result: ${calcResult.formatted}`;
           }
         }
       }
@@ -657,6 +634,8 @@ app.post(
           role: m.role === 'assistant' ? 'assistant' : 'user',
           content: m.content,
         })),
+        activeFiles: builtContext.activeFiles,
+        capabilityPrimary: capability.primary,
         temperature,
         maxTokens: max_tokens,
         topP: top_p,
@@ -670,7 +649,7 @@ app.post(
       });
 
       console.log(
-        `[POST /api/chat] User: ${req.authUser?.uid}, Capability: ${capability.primary}, Model: ${model}, WebSearch: ${isWebSearchEnabled}, ToolCalls: ${chatResult.searchCallsExecuted}, OK: ${chatResult.ok}`
+        `[POST /api/chat] User: ${req.authUser?.uid}, Capability: ${capability.primary}, Model: ${model}, WebSearch: ${isWebSearchEnabled}, WebCalls: ${chatResult.searchCallsExecuted}, ToolCalls: ${chatResult.toolCallsExecuted}, OK: ${chatResult.ok}`
       );
 
       if (chatResult.aborted || abortController.signal.aborted) {

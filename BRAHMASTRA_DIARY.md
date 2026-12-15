@@ -83,7 +83,10 @@ Whenever modifying, debugging, or extending Brahmāstra, follow this workflow st
 │   ├── server/
 │   │   ├── auth.ts                  # Firebase ID token verification middleware
 │   │   ├── rateLimit.ts             # Sliding-window rate limiter
-│   │   ├── tools.ts                 # Bounded tool registry (web_search, safe_calculator, inspect_uploaded_files)
+│   │   ├── toolEngine.ts            # Extensible Universal Tool Engine (registry, custom JSON parser, permissions, retries, batching, audit log)
+│   │   ├── codeExecutor.ts          # Isolated Python/JavaScript sandbox & sanitized HTML/CSS preview evaluator
+│   │   ├── tools.ts                 # Canonical 3-tool registry (`web`, `file`, `code_executor`) & File Expert/math helpers
+│   │   ├── nvidiaWebLoop.ts         # Unified dual-protocol (native tool_calls + custom JSON ```tool_call) orchestration loop
 │   │   ├── fileExpert.ts            # Secure server-side PDF/DOCX/XLSX/PPTX parsers & ZIP-bomb guards
 │   │   ├── modelTester.ts           # 9-model NIM health cache, /v1/models sync, dry probe & diagnostics
 │   │   └── search.ts                # Search trigger heuristic & Tavily Web Search client
@@ -717,4 +720,22 @@ Verified directly in `/app/applet`:
      - Scanned image-only PDFs without embedded selectable text return a clear unsupported/no-text message (no OCR engine bundled).
      - Legacy binary Office formats (`.doc`, `.xls`, `.ppt`) are rejected with a clear prompt to save as OpenXML (`.docx`, `.xlsx`, `.pptx`).
 - **Verification:** Added `File Expert Milestone 3.1 Suite` to `tests/smoke.test.ts` covering synthetic PDF, DOCX, XLSX, PPTX, spoofed/corrupted/oversized/OLE/ZIP-bomb/traversal/macro inputs, line numbering, large-file chunk retrieval, multi-file comparison, multi-turn retention, and downloadable artifact validation. Verified `npm run lint`, `npm test`, and `npm run build` (`vite build`).
+
+### 2026-12-15 — Milestone 3.2: Universal Tool Engine (`src/server/toolEngine.ts`, `src/server/tools.ts`, `src/server/codeExecutor.ts`, `src/server/nvidiaWebLoop.ts`, `src/components/ShowWorkTimeline.tsx`)
+- **Summary of Changes:**
+  1. **Universal Tool Engine Core (`src/server/toolEngine.ts`):**
+     - Implemented extensible `UniversalToolRegistry` supporting `register()`, JSON Schema export (`toOpenAiTools()`), unified custom JSON prompt generation (`describeCustomJsonTools()`), input validation, permission policy evaluation (`read_only`, `sandbox_compute`, `external_network`, `sensitive`), `Promise.race` timeouts + `AbortSignal` propagation, controlled retries for transient `TIMEOUT`/`NETWORK_ERROR`/`SERVER_ERROR` failures, audit logging, and sequential or bounded-concurrency parallel `executeBatch()` with per-call error isolation.
+     - Implemented `parseCustomToolCallsFromText()` supporting ```` ```tool_call ````, ```` ```tool ````, and matching ```` ```json ```` blocks (single object or batch `tool_calls`), safely normalizing harmless trailing commas while **never executing malformed JSON** and feeding structured errors back for model self-correction.
+  2. **Exactly Three Registered Tools (`src/server/tools.ts`, `src/server/codeExecutor.ts`):**
+     - Consolidated `UNIVERSAL_TOOL_REGISTRY` to strictly `['web', 'file', 'code_executor']`:
+       - `web`: Tavily search (`action: "search"`) + SSRF-hardened webpage extraction (`action: "open_page"` with `validateSafeWebUrl`, manual redirect re-validation, 512 KB cap, HTML tag stripping, and `webSearchEnabled === false` permission enforcement).
+       - `file`: Unified File Expert tool (`list`, `read`, `search`, `compare`, `transform`, `create`) operating against multi-turn `activeFiles` with exact `sourceRef` citations and collision-protected downloadable ```` ```file ```` artifact generation.
+       - `code_executor`: Isolated child-process execution sandbox (`python3 -I -B` with `sys.addaudithook` + `resource.setrlimit`; `node --permission --disallow-code-generation-from-strings --max-old-space-size=64` with stripped `env`, blocked `fs`/`child_process`/`net`/`fetch`) plus static HTML/CSS preview sanitizer (`html_css`). Never executes inside Express and never auto-runs uploaded code.
+  3. **Unified Orchestration & Show Work Inspection (`src/server/nvidiaWebLoop.ts`, `server.ts`, `src/assistant/capabilities.ts`, `src/skills/index.ts`, `src/types/chat.ts`, `src/components/ShowWorkTimeline.tsx`):**
+     - Upgraded `runNvidiaChatWithWebTool()` to support dual native + custom JSON tool execution across rounds, parallel call batching with in-flight web query coalescing, turn limits (`MAX_WEB_SEARCH_CALLS_PER_TURN = 3`, `maxTotalToolCalls = 8`), loop guards, and live suppression of ```` ```tool_call ```` blocks from streamed prose.
+     - Extended `ActivityEvent` (`toolName`, `callId`, `technicalDetails`) and upgraded `ShowWorkTimeline.tsx` with clean monospace tool identifiers and an expandable **Technical details** drawer collapsed by default.
+  4. **How to Add Future Tools Safely:**
+     - Define a `UniversalToolDefinition<TInput, TOutput>` (with strict `inputSchema`, `validateInput`, `permissionLevel`, `timeoutMs`, and `execute`) and register it via `registry.register(toolDef)`. No orchestration or Show Work UI changes are required.
+- **Verification:** Added `Milestone 3.2 — Universal Tool Engine, Sandbox & Unified Orchestration` tests to `tests/smoke.test.ts`; verified `npm run lint`, `npm test` (81/81 passed across 19 suites), and `npm run build`.
+
 

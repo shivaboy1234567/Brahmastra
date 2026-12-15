@@ -32,9 +32,18 @@ export type ActivityType =
   | 'widget_prep'
   | 'generation';
 
+export interface ActivityTechnicalDetails {
+  argumentsSummary?: string;
+  resultPreview?: string;
+  metrics?: string[];
+  logs?: string[];
+}
+
 export interface ActivityEvent {
   id: string;
   type: ActivityType;
+  toolName?: string;
+  callId?: string;
   title: string;
   detail?: string;
   status: ActivityStatus;
@@ -44,6 +53,7 @@ export interface ActivityEvent {
   resultSummary?: string;
   error?: string;
   logs?: string[];
+  technicalDetails?: ActivityTechnicalDetails;
 }
 
 export type AttachedFileCategory =

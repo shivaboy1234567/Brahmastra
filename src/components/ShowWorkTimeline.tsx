@@ -209,7 +209,16 @@ export const ShowWorkTimeline: React.FC<ShowWorkTimelineProps> = ({
                 const isItemRunning = item.status === 'running';
                 const isItemCompleted = item.status === 'completed';
                 const isItemFailed = item.status === 'failed';
-                const hasLogs = item.logs && item.logs.length > 0;
+                const hasLogs = Boolean(item.logs && item.logs.length > 0);
+                const tech = item.technicalDetails;
+                const hasTechnicalDetails = Boolean(
+                  tech &&
+                    (tech.argumentsSummary ||
+                      tech.resultPreview ||
+                      (tech.metrics && tech.metrics.length > 0) ||
+                      (tech.logs && tech.logs.length > 0))
+                );
+                const hasDetails = hasLogs || hasTechnicalDetails;
                 const isLogOpen = Boolean(expandedLogs[item.id]);
 
                 return (
@@ -237,6 +246,11 @@ export const ShowWorkTimeline: React.FC<ShowWorkTimelineProps> = ({
                     <div className="text-xs">
                       <div className="flex items-baseline justify-between gap-2">
                         <div className="flex items-baseline gap-1.5 flex-wrap">
+                          {item.toolName && (
+                            <span className="font-mono text-[10px] text-[#5C5C57] dark:text-[#A4A4A0] border-r border-[var(--border-hairline)] pr-1.5">
+                              {item.toolName}
+                            </span>
+                          )}
                           <span
                             className={`font-medium ${
                               isItemRunning
@@ -285,12 +299,13 @@ export const ShowWorkTimeline: React.FC<ShowWorkTimelineProps> = ({
                         </p>
                       )}
 
-                      {hasLogs && (
+                      {hasDetails && (
                         <div className="mt-1">
                           <button
                             type="button"
                             onClick={e => toggleLog(item.id, e)}
-                            className="inline-flex items-center gap-1 text-[11px] text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
+                            aria-expanded={isLogOpen}
+                            className="inline-flex items-center gap-1 text-[11px] text-[#8A8A84] hover:text-[#18181A] dark:text-[#777A80] dark:hover:text-[#F3F3F0] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
                           >
                             <ChevronRight
                               className={`w-3 h-3 transition-transform ${
@@ -298,14 +313,34 @@ export const ShowWorkTimeline: React.FC<ShowWorkTimelineProps> = ({
                               }`}
                             />
                             <span>
-                              {isLogOpen ? 'Hide sources' : `${item.logs?.length} sources retrieved`}
+                              {isLogOpen
+                                ? 'Hide details'
+                                : item.type === 'search' && item.logs?.length && !tech?.argumentsSummary
+                                ? `${item.logs.length} sources retrieved`
+                                : 'Technical details'}
                             </span>
                           </button>
 
                           {isLogOpen && (
-                            <div className="mt-1.5 p-2.5 rounded-xl bg-stone-100/80 dark:bg-stone-800/60 border border-stone-200/70 dark:border-stone-700/60 font-mono text-[10px] text-stone-600 dark:text-stone-300 space-y-1 overflow-x-auto max-h-36">
-                              {item.logs?.map((log, i) => (
-                                <div key={i} className="truncate">
+                            <div className="mt-1.5 p-2.5 rounded-xl bg-stone-100/80 dark:bg-stone-800/60 border border-[var(--border-hairline)] font-mono text-[10px] text-[#5C5C57] dark:text-[#D1D1CB] space-y-1.5 overflow-x-auto max-h-48">
+                              {tech?.argumentsSummary && (
+                                <div className="break-all">
+                                  <span className="text-[#8A8A84] dark:text-[#777A80]">args: </span>
+                                  {tech.argumentsSummary}
+                                </div>
+                              )}
+                              {tech?.metrics && tech.metrics.length > 0 && (
+                                <div className="tabular-nums text-[#8A8A84] dark:text-[#A4A4A0]">
+                                  {tech.metrics.join(' · ')}
+                                </div>
+                              )}
+                              {tech?.resultPreview && (
+                                <pre className="whitespace-pre-wrap break-words text-[10px] leading-relaxed pt-1 border-t border-[var(--border-hairline)]">
+                                  {tech.resultPreview}
+                                </pre>
+                              )}
+                              {(tech?.logs || item.logs)?.map((log, i) => (
+                                <div key={i} className="whitespace-pre-wrap break-words">
                                   {log}
                                 </div>
                               ))}

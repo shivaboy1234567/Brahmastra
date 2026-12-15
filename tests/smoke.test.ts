@@ -628,24 +628,25 @@ describe('Milestone L2 — Assistant Capability Router, Tools, Files, Context & 
     const { detectAssistantCapability } = await import('../src/assistant/capabilities.ts');
     const { shouldPerformWebSearch } = await import('../src/server/search.ts');
 
-    // Scenario 1: Coding task without web search
+    // Scenario 1: Coding task without web search routes to code_executor
     const codeMsg = 'Write a Python function to reverse a linked list';
     assert.strictEqual(shouldPerformWebSearch(codeMsg), false);
     const codeRoute = detectAssistantCapability({ message: codeMsg });
     assert.strictEqual(codeRoute.primary, 'coding');
-    assert.strictEqual(codeRoute.suggestedTools.includes('web_search'), false);
+    assert.strictEqual(codeRoute.suggestedTools.includes('web'), false);
+    assert.ok(codeRoute.suggestedTools.includes('code_executor'));
 
     // Scenario 2: Latest official documentation triggers web search
     const docsMsg = 'Find the latest official documentation for React 19 server actions';
     assert.strictEqual(shouldPerformWebSearch(docsMsg), true);
     const docsRoute = detectAssistantCapability({ message: docsMsg });
     assert.strictEqual(docsRoute.primary, 'web_search');
-    assert.ok(docsRoute.suggestedTools.includes('web_search'));
+    assert.ok(docsRoute.suggestedTools.includes('web'));
 
-    // Scenario 3: Uploaded file routes to uploaded_files
+    // Scenario 3: Uploaded file routes to uploaded_files + file tool
     const fileRoute = detectAssistantCapability({ message: 'Summarize this config', hasAttachments: true });
     assert.strictEqual(fileRoute.primary, 'uploaded_files');
-    assert.ok(fileRoute.suggestedTools.includes('inspect_uploaded_files'));
+    assert.ok(fileRoute.suggestedTools.includes('file'));
 
     // Scenario 4: Basic factual explanation without search
     const explainMsg = 'What is photosynthesis?';
@@ -653,10 +654,10 @@ describe('Milestone L2 — Assistant Capability Router, Tools, Files, Context & 
     const explainRoute = detectAssistantCapability({ message: explainMsg });
     assert.strictEqual(explainRoute.primary, 'explanation');
 
-    // Scenario 5: Calculation routes to calculations_tools + safe_calculator
+    // Scenario 5: Calculation routes to calculations_tools + code_executor
     const calcRoute = detectAssistantCapability({ message: 'Calculate (125 * 48) + sqrt(144)' });
     assert.strictEqual(calcRoute.primary, 'calculations_tools');
-    assert.ok(calcRoute.suggestedTools.includes('safe_calculator'));
+    assert.ok(calcRoute.suggestedTools.includes('code_executor'));
 
     // Capability 6: Notes & organization (unified capability, not separate chatbot)
     const notesRoute = detectAssistantCapability({ message: 'Organize and clean up these messy notes into action items' });
@@ -731,33 +732,34 @@ describe('Milestone L2 — Assistant Capability Router, Tools, Files, Context & 
     assert.strictEqual(serverCheck.errors.length, 1);
   });
 
-  it('executes safe_calculator and inspect_uploaded_files through the typed tool registry', async () => {
-    const { executeRegisteredTool, extractCalculatorExpression } = await import('../src/server/tools.ts');
+  it('registers only web, file, and code_executor and evaluates deterministic math + file inspection cleanly', async () => {
+    const {
+      executeRegisteredTool,
+      evaluateDeterministicExpression,
+      extractCalculatorExpression,
+      listRegisteredToolNames,
+    } = await import('../src/server/tools.ts');
+
+    assert.deepStrictEqual(listRegisteredToolNames(), ['web', 'file', 'code_executor']);
 
     const expr = extractCalculatorExpression('Calculate (125 * 48) + sqrt(144)');
     assert.ok(expr);
 
-    const calcRes = await executeRegisteredTool<{ formatted: string; result: number }>('safe_calculator', {
-      expression: expr!,
-    });
+    const calcRes = evaluateDeterministicExpression(expr!);
     assert.strictEqual(calcRes.ok, true);
-    assert.strictEqual(calcRes.data?.result, 6012);
-    assert.strictEqual(calcRes.data?.formatted, '6012');
+    assert.strictEqual(calcRes.result, 6012);
+    assert.strictEqual(calcRes.formatted, '6012');
 
-    // Reject unsafe code injection in calculator tool
-    const badCalc = await executeRegisteredTool('safe_calculator', {
-      expression: 'process.exit(1)',
-    });
+    const badCalc = evaluateDeterministicExpression('process.exit(1)');
     assert.strictEqual(badCalc.ok, false);
 
-    // File inspector tool
-    const fileRes = await executeRegisteredTool<{ files: unknown[]; summaries: { name: string }[] }>(
-      'inspect_uploaded_files',
-      { attachments: [{ name: 'data.csv', content: 'name,score\nAlice,95\nBob,88', sizeBytes: 25 }] }
-    );
+    const fileRes = await executeRegisteredTool<any>('file', {
+      operation: 'list',
+      attachments: [{ name: 'data.csv', content: 'name,score\nAlice,95\nBob,88', sizeBytes: 25 }],
+    });
     assert.strictEqual(fileRes.ok, true);
-    assert.strictEqual(fileRes.data?.files.length, 1);
-    assert.strictEqual(fileRes.data?.summaries[0].name, 'data.csv');
+    assert.strictEqual(fileRes.result?.files.length, 1);
+    assert.strictEqual(fileRes.result?.files[0].name, 'data.csv');
   });
 
   it('compresses long conversations cleanly while preserving initial anchor and uploaded files', async () => {
@@ -3112,6 +3114,412 @@ describe('File Expert Milestone 3.1 Suite', () => {
     }
   });
 });
+
+describe('Milestone 3.2 — Universal Tool Engine, Sandbox & Unified Orchestration', () => {
+  it('enforces exact 3-tool registry while remaining cleanly extensible for future tools', async () => {
+    const { listRegisteredToolNames, UNIVERSAL_TOOL_REGISTRY } = await import('../src/server/tools.ts');
+    const { UniversalToolRegistry } = await import('../src/server/toolEngine.ts');
+
+    assert.deepStrictEqual(listRegisteredToolNames(), ['web', 'file', 'code_executor']);
+    assert.strictEqual(UNIVERSAL_TOOL_REGISTRY.list().length, 3);
+
+    // Verify extensibility on an isolated registry instance without altering canonical registry
+    const testRegistry = new UniversalToolRegistry().register({
+      name: 'custom_ping',
+      description: 'Test extension tool',
+      permissionLevel: 'read_only',
+      timeoutMs: 1000,
+      inputSchema: { type: 'object', properties: { msg: { type: 'string' } } },
+      validateInput: raw =>
+        raw && typeof (raw as any).msg === 'string'
+          ? { valid: true, data: { msg: (raw as any).msg } }
+          : { valid: false, error: 'Missing msg' },
+      execute: async input => ({ ok: true, summary: input.msg, data: { pong: input.msg } }),
+    });
+    assert.strictEqual(testRegistry.has('custom_ping'), true);
+    const pingRes = await testRegistry.executeCall<{ pong: string }>({
+      callId: 'ext_1',
+      name: 'custom_ping',
+      arguments: { msg: 'hello' },
+    });
+    assert.strictEqual(pingRes.ok, true);
+    assert.strictEqual(pingRes.result?.pong, 'hello');
+
+    // Sensitive permission tier blocks execution without explicit approval
+    testRegistry.register({
+      name: 'sensitive_action',
+      description: 'Requires approval',
+      permissionLevel: 'sensitive',
+      timeoutMs: 1000,
+      inputSchema: { type: 'object', properties: {} },
+      validateInput: () => ({ valid: true, data: {} }),
+      execute: async () => ({ ok: true, summary: 'executed' }),
+    });
+    const denied = await testRegistry.executeCall({
+      callId: 'sens_1',
+      name: 'sensitive_action',
+      arguments: {},
+    });
+    assert.strictEqual(denied.ok, false);
+    assert.strictEqual(denied.status, 'denied');
+    assert.strictEqual(denied.permission.requiresExplicitApproval, true);
+  });
+
+  it('parses custom JSON tool calls cleanly and rejects malformed payloads without executing', async () => {
+    const { parseCustomToolCallsFromText } = await import('../src/server/toolEngine.ts');
+
+    const single = parseCustomToolCallsFromText(`Let me verify that in Python.\n\`\`\`tool_call\n{\n  "call_id": "py_1",\n  "tool": "code_executor",\n  "arguments": { "language": "python", "code": "print(6 * 7)", },\n}\n\`\`\``);
+    assert.strictEqual(single.hasToolCallSyntax, true);
+    assert.strictEqual(single.validCalls.length, 1);
+    assert.strictEqual(single.invalidCalls.length, 0);
+    assert.strictEqual(single.validCalls[0].callId, 'py_1');
+    assert.strictEqual(single.validCalls[0].name, 'code_executor');
+    assert.strictEqual(single.cleanedText, 'Let me verify that in Python.');
+
+    const batch = parseCustomToolCallsFromText(`\`\`\`tool_call\n{\n  "tool_calls": [\n    { "call_id": "c1", "tool": "web", "arguments": { "query": "React 19" } },\n    { "call_id": "c2", "tool": "file", "arguments": { "operation": "list" } }\n  ]\n}\n\`\`\``);
+    assert.strictEqual(batch.validCalls.length, 2);
+    assert.strictEqual(batch.validCalls[0].name, 'web');
+    assert.strictEqual(batch.validCalls[1].name, 'file');
+
+    const malformed = parseCustomToolCallsFromText(`\`\`\`tool_call\n{ "call_id": "bad", "tool": "code_executor", "arguments": { broken json \n\`\`\``);
+    assert.strictEqual(malformed.hasToolCallSyntax, true);
+    assert.strictEqual(malformed.validCalls.length, 0);
+    assert.strictEqual(malformed.invalidCalls.length, 1);
+    assert.ok(malformed.invalidCalls[0].error.includes('Malformed JSON'));
+  });
+
+  it('executes code_executor Python, JavaScript, and HTML/CSS in strict isolation without secret/FS/network leaks', async () => {
+    const { executeRegisteredTool } = await import('../src/server/tools.ts');
+
+    // Inject temporary server secret to prove sandbox child NEVER inherits it
+    const prevSecret = process.env.NVIDIA_API_KEY;
+    process.env.NVIDIA_API_KEY = 'nvapi-super-secret-do-not-leak';
+
+    try {
+      // 1. JavaScript normal + unit tests
+      const jsOk = await executeRegisteredTool<any>('code_executor', {
+        language: 'javascript',
+        code: 'function fib(n){ return n <= 1 ? n : fib(n-1)+fib(n-2); }\nconsole.log("fib8=", fib(8));',
+        tests: 'if (fib(8) !== 21) throw new Error("Assertion failed");\nconsole.log("TEST_OK");',
+      });
+      assert.strictEqual(jsOk.ok, true);
+      assert.strictEqual(jsOk.result?.exitCode, 0);
+      assert.strictEqual(jsOk.result?.testsPassed, true);
+      assert.ok(jsOk.result?.stdout.includes('fib8= 21'));
+      assert.ok(jsOk.result?.stdout.includes('TEST_OK'));
+
+      // 2. JavaScript security boundary: no env secrets, no host FS, no network
+      const jsSecretCheck = await executeRegisteredTool<any>('code_executor', {
+        language: 'javascript',
+        code: 'console.log("SECRET:", process.env.NVIDIA_API_KEY || "NONE");',
+      });
+      assert.strictEqual(jsSecretCheck.ok, true);
+      assert.ok(jsSecretCheck.result?.stdout.includes('SECRET: NONE'));
+      assert.strictEqual(jsSecretCheck.result?.stdout.includes('nvapi-super-secret'), false);
+
+      const jsFsBlocked = await executeRegisteredTool<any>('code_executor', {
+        language: 'javascript',
+        code: 'import fs from "node:fs"; console.log(fs.readFileSync("/etc/passwd","utf8"));',
+      });
+      assert.strictEqual(jsFsBlocked.ok, false);
+      assert.ok(jsFsBlocked.result?.stderr.includes('disabled') || jsFsBlocked.error?.includes('disabled'));
+
+      const jsFetchBlocked = await executeRegisteredTool<any>('code_executor', {
+        language: 'javascript',
+        code: 'await fetch("https://example.com");',
+      });
+      assert.strictEqual(jsFetchBlocked.ok, false);
+
+      // 3. Python normal + tests + strict sandbox checks
+      const pyOk = await executeRegisteredTool<any>('code_executor', {
+        language: 'python',
+        code: 'import math, statistics\nvals = [10, 20, 30]\nprint("mean=", statistics.mean(vals), "sqrt=", int(math.sqrt(144)))',
+        tests: 'assert statistics.mean(vals) == 20',
+      });
+      assert.strictEqual(pyOk.ok, true);
+      assert.strictEqual(pyOk.result?.exitCode, 0);
+      assert.strictEqual(pyOk.result?.testsPassed, true);
+      assert.ok(pyOk.result?.stdout.includes('mean= 20 sqrt= 12'));
+
+      const pySecretAndFs = await executeRegisteredTool<any>('code_executor', {
+        language: 'python',
+        code: 'import os\nprint("PY_ENV:", os.environ.get("NVIDIA_API_KEY", "NONE"))\nopen("/etc/passwd").read()',
+      });
+      assert.strictEqual(pySecretAndFs.ok, false);
+      assert.ok(pySecretAndFs.result?.stdout.includes('PY_ENV: NONE'));
+      assert.ok(pySecretAndFs.result?.stderr.includes('PermissionError'));
+
+      const pySubprocess = await executeRegisteredTool<any>('code_executor', {
+        language: 'python',
+        code: 'import subprocess\nsubprocess.run(["id"])',
+      });
+      assert.strictEqual(pySubprocess.ok, false);
+
+      // 4. Timeout enforcement
+      const jsTimeout = await executeRegisteredTool<any>('code_executor', {
+        language: 'javascript',
+        code: 'while (true) {}',
+        timeout_ms: 500,
+      });
+      assert.strictEqual(jsTimeout.ok, false);
+      assert.strictEqual(jsTimeout.result?.timedOut ?? true, true);
+
+      // 5. HTML/CSS preview sanitization
+      const htmlRes = await executeRegisteredTool<any>('code_executor', {
+        language: 'html_css',
+        code: '<div class="card" onclick="evil()"><h1>Hello</h1><script>alert(1)</script></div>',
+        css: '@import "https://evil.test/x.css"; .card { color: #111; }',
+      });
+      assert.strictEqual(htmlRes.ok, true);
+      assert.strictEqual(htmlRes.result?.preview.elementCount >= 2, true);
+      assert.strictEqual(htmlRes.result?.preview.sanitizedHtml.includes('<script'), false);
+      assert.strictEqual(htmlRes.result?.preview.sanitizedHtml.includes('onclick'), false);
+      assert.strictEqual(htmlRes.result?.preview.sanitizedCss.includes('@import'), false);
+      assert.ok(htmlRes.result?.preview.warnings.length >= 2);
+    } finally {
+      if (prevSecret === undefined) delete process.env.NVIDIA_API_KEY;
+      else process.env.NVIDIA_API_KEY = prevSecret;
+    }
+  });
+
+  it('supports web open_page extraction with SSRF/redirect blocking and File Expert operations in the file tool', async () => {
+    const { executeRegisteredTool } = await import('../src/server/tools.ts');
+    const { buildFilePayloadFromText } = await import('../src/lib/fileUpload.ts');
+
+    // 1. SSRF protection on web open_page
+    const ssrfPrivate = await executeRegisteredTool('web', {
+      action: 'open_page',
+      url: 'http://169.254.169.254/latest/meta-data/',
+    });
+    assert.strictEqual(ssrfPrivate.ok, false);
+    assert.ok((ssrfPrivate.error || '').toLowerCase().includes('private'));
+
+    // Permission check when Web Search toggle is OFF
+    const webDenied = await executeRegisteredTool(
+      'web',
+      { action: 'search', query: 'latest ai news' },
+      { webSearchEnabled: false }
+    );
+    assert.strictEqual(webDenied.ok, false);
+    assert.strictEqual(webDenied.status, 'denied');
+
+    // Safe webpage open_page + redirect SSRF blocking
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === 'https://docs.example.org/redirect-internal') {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'http://127.0.0.1:3000/secret' },
+        });
+      }
+      return new Response(
+        '<html><head><title>Example Docs &amp; Guide</title><script>evil()</script></head><body><h1>Architecture</h1><p>Readable body text.</p></body></html>',
+        { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+      );
+    }) as any;
+
+    try {
+      const pageOk = await executeRegisteredTool<any>('web', {
+        action: 'open_page',
+        url: 'https://docs.example.org/guide',
+      });
+      assert.strictEqual(pageOk.ok, true);
+      assert.strictEqual(pageOk.result?.pageTitle, 'Example Docs & Guide');
+      assert.ok(pageOk.result?.extractedText.includes('Architecture'));
+      assert.strictEqual(pageOk.result?.extractedText.includes('evil()'), false);
+
+      const redirectBlocked = await executeRegisteredTool<any>('web', {
+        action: 'open_page',
+        url: 'https://docs.example.org/redirect-internal',
+      });
+      assert.strictEqual(redirectBlocked.ok, false);
+      assert.ok((redirectBlocked.error || '').includes('Blocked unsafe redirect'));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+
+    // 2. File tool full File Expert operations (read, search, compare, create without overwrite)
+    const f1 = buildFilePayloadFromText({
+      name: 'plan_a.md',
+      rawText: '# Overview\nTarget latency: 120ms\n# Budget\nTotal: $5000',
+    });
+    const f2 = buildFilePayloadFromText({
+      name: 'plan_b.md',
+      rawText: '# Overview\nTarget latency: 85ms\n# Budget\nTotal: $6200',
+    });
+    assert.strictEqual(f1.ok && f2.ok, true);
+    if (!f1.ok || !f2.ok) return;
+
+    const searchRes = await executeRegisteredTool<any>(
+      'file',
+      { operation: 'search', query: 'latency' },
+      { activeFiles: [f1.file, f2.file] }
+    );
+    assert.strictEqual(searchRes.ok, true);
+    assert.strictEqual(searchRes.result?.matches.length, 2);
+
+    const compareRes = await executeRegisteredTool<any>(
+      'file',
+      { operation: 'compare', filenames: ['plan_a.md', 'plan_b.md'] },
+      { activeFiles: [f1.file, f2.file] }
+    );
+    assert.strictEqual(compareRes.ok, true);
+    assert.strictEqual(compareRes.result?.comparison.comparedFiles.length, 2);
+
+    const createRes = await executeRegisteredTool<any>(
+      'file',
+      {
+        operation: 'create',
+        output_filename: 'plan_a.md',
+        output_content: 'Metric,Plan A,Plan B\nLatency,120ms,85ms\n',
+        output_title: 'Plan Comparison',
+      },
+      { activeFiles: [f1.file, f2.file] }
+    );
+    assert.strictEqual(createRes.ok, true);
+    assert.strictEqual(createRes.result?.createdArtifact.filename, 'plan_a_output.md');
+    assert.strictEqual(createRes.result?.createdArtifact.renamedFromOriginal, true);
+  });
+
+  it('orchestrates multi-step custom JSON + parallel tool calls across models with error isolation and loop protection', async () => {
+    const { runNvidiaChatWithWebTool } = await import('../src/server/nvidiaWebLoop.ts');
+    const { UNIVERSAL_TOOL_REGISTRY } = await import('../src/server/tools.ts');
+
+    // Parallel batch execution with error isolation
+    const batchResults = await UNIVERSAL_TOOL_REGISTRY.executeBatch(
+      [
+        {
+          callId: 'b1',
+          name: 'code_executor',
+          arguments: { language: 'javascript', code: 'console.log(10 + 5)' },
+        },
+        {
+          callId: 'b2',
+          name: 'code_executor',
+          arguments: { language: 'javascript', code: 'throw new Error("isolated_boom")' },
+        },
+        {
+          callId: 'b3',
+          name: 'code_executor',
+          arguments: { language: 'python', code: 'print(9 * 9)' },
+        },
+      ],
+      {},
+      { parallel: true, maxConcurrency: 2 }
+    );
+    assert.strictEqual(batchResults.length, 3);
+    assert.strictEqual(batchResults[0].ok, true);
+    assert.strictEqual(batchResults[1].ok, false);
+    assert.strictEqual(batchResults[2].ok, true);
+
+    // Non-tool-calling model using Custom JSON ```tool_call multi-round loop
+    const originalFetch = globalThis.fetch;
+    let roundCount = 0;
+    const nvidiaRequests: any[] = [];
+    const emittedActivities: any[] = [];
+    const streamedChunks: string[] = [];
+
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      roundCount++;
+      const parsedBody = JSON.parse(String(init?.body || '{}'));
+      nvidiaRequests.push(parsedBody);
+
+      if (roundCount === 1) {
+        // Round 1: Model emits 2 parallel custom JSON code_executor calls
+        return new Response(
+          `data: ${JSON.stringify({
+            choices: [
+              {
+                delta: {
+                  content: `\`\`\`tool_call\n{\n  "tool_calls": [\n    { "call_id": "calc_js", "tool": "code_executor", "arguments": { "language": "javascript", "code": "console.log(21 * 2)" } },\n    { "call_id": "calc_py", "tool": "code_executor", "arguments": { "language": "python", "code": "print(7 ** 2)" } }\n  ]\n}\n\`\`\``,
+                },
+              },
+            ],
+          })}\n\ndata: [DONE]\n\n`,
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+        );
+      }
+
+      if (roundCount === 2) {
+        // Round 2: Model tests malformed JSON recovery (must NOT execute, feeds back clean error)
+        return new Response(
+          `data: ${JSON.stringify({
+            choices: [
+              {
+                delta: {
+                  content: '```tool_call\n{ broken json }\n```',
+                },
+              },
+            ],
+          })}\n\ndata: [DONE]\n\n`,
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+        );
+      }
+
+      // Round 3: Final user answer referencing verified tool results
+      return new Response(
+        `data: ${JSON.stringify({
+          choices: [{ delta: { content: 'Verified answers: JS gave 42 and Python gave 49.' } }],
+        })}\n\ndata: [DONE]\n\n`,
+        { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+      );
+    }) as any;
+
+    try {
+      const res = await runNvidiaChatWithWebTool({
+        apiKey: 'nvapi-test',
+        baseUrl: 'https://integrate.api.nvidia.com/v1',
+        model: 'poolside/laguna-xs-2.1',
+        modelName: 'Laguna XS 2.1',
+        supportsToolCalling: false,
+        webSearchEnabled: false,
+        lastUserMessage: 'Run JavaScript and Python tests to compute 21*2 and 7**2.',
+        systemPrompt: 'Base prompt',
+        historyMessages: [{ role: 'user', content: 'Run JavaScript and Python tests to compute 21*2 and 7**2.' }],
+        temperature: 0.2,
+        maxTokens: 1024,
+        abortSignal: new AbortController().signal,
+        callbacks: {
+          onActivity: ev => emittedActivities.push(ev),
+          onSearchStatus: () => {},
+          onSearchResults: () => {},
+          onChunk: c => streamedChunks.push(c),
+        },
+      });
+
+      assert.strictEqual(res.ok, true);
+      assert.strictEqual(res.toolCallsExecuted, 2);
+      assert.deepStrictEqual(res.executedTools, ['code_executor']);
+      assert.strictEqual(nvidiaRequests.length, 3);
+      assert.strictEqual(nvidiaRequests[0].tools, undefined);
+
+      // Verify structured tool results were sent back cleanly in round 2
+      const toolResultTurn1 = nvidiaRequests[1].messages[nvidiaRequests[1].messages.length - 1].content;
+      assert.ok(toolResultTurn1.includes('[TOOL_RESULTS]'));
+      assert.ok(toolResultTurn1.includes('"call_id":"calc_js"'));
+      assert.ok(toolResultTurn1.includes('42'));
+      assert.ok(toolResultTurn1.includes('49'));
+
+      // Verify malformed round 2 returned explicit JSON syntax error cleanly without executing
+      const toolResultTurn2 = nvidiaRequests[2].messages[nvidiaRequests[2].messages.length - 1].content;
+      assert.ok(toolResultTurn2.includes('Malformed JSON'));
+
+      // Verify raw ```tool_call blocks were suppressed from user-visible streamed prose
+      const finalStreamed = streamedChunks.join('');
+      assert.strictEqual(finalStreamed.includes('```tool_call'), false);
+      assert.strictEqual(finalStreamed, 'Verified answers: JS gave 42 and Python gave 49.');
+
+      // Verify Show Work events carry toolName, callId, and technicalDetails
+      const codeActivities = emittedActivities.filter(a => a.toolName === 'code_executor' && a.status === 'completed');
+      assert.strictEqual(codeActivities.length, 2);
+      assert.ok(codeActivities.every(a => a.callId && a.technicalDetails?.argumentsSummary));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
 
 
 
