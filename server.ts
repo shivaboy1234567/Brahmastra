@@ -44,6 +44,14 @@ import {
 import { validateAndNormalizeToolDocument } from './src/lib/builder/validator.ts';
 import { SSE_KEEPALIVE_INTERVAL_MS } from './src/lib/streamConfig.ts';
 import { runNvidiaChatWithWebTool } from './src/server/nvidiaWebLoop.ts';
+import { shouldCreateTaskPlan, createTaskExecutionPlan } from './src/server/taskPlanner.ts';
+import { executeTaskPlan } from './src/server/taskExecutor.ts';
+import {
+  compactTaskPlanForPersistence,
+  isAllowedTaskTool,
+  prepareTaskPlanForResume,
+  TaskPlan,
+} from './src/lib/tasks/types.ts';
 
 dotenv.config();
 
@@ -242,7 +250,18 @@ app.post(
       webSearch = false,
       model: requestedModel,
       attachments: rawAttachments,
+      conversationId: rawConversationId,
+      messageId: rawMessageId,
     } = req.body || {};
+
+    const safeConversationId =
+      typeof rawConversationId === 'string' && rawConversationId.trim().length > 0 && rawConversationId.trim().length <= 128
+        ? rawConversationId.trim()
+        : undefined;
+    const safeMessageId =
+      typeof rawMessageId === 'string' && rawMessageId.trim().length > 0 && rawMessageId.trim().length <= 128
+        ? rawMessageId.trim()
+        : undefined;
 
     const effort: EffortLevel = ALLOWED_EFFORTS.has(rawEffort) ? rawEffort : 'mid';
     const userModel = typeof requestedModel === 'string' && requestedModel.trim()
@@ -613,13 +632,102 @@ app.post(
       const systemPrompt = `${baseSkillsPrompt}${calculatorAddendum}${fileToolAddendum}`;
       const { temperature, max_tokens, top_p } = getEffectiveRequestParams(model, effort);
 
-      // 7. Execute NVIDIA inference with native Tavily `web` tool cycle when Web Search is enabled
+      // 7. Automatic Task Planning vs. Direct Assistant Flow
       const writeSse = (event: string, payload: unknown) => {
         if (res.writableEnded) return;
         res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
         if (typeof (res as any).flush === 'function') (res as any).flush();
       };
 
+      const planDecision = shouldCreateTaskPlan({
+        message: lastUserMessage,
+        capability,
+        webSearchEnabled: isWebSearchEnabled,
+        activeFiles: builtContext.activeFiles,
+      });
+
+      let plannedTask: TaskPlan | null = null;
+      if (planDecision.usePlanner) {
+        const planStart = Date.now();
+        plannedTask = await createTaskExecutionPlan({
+          userId: req.authUser?.uid || 'local',
+          conversationId: safeConversationId,
+          messageId: safeMessageId,
+          message: lastUserMessage,
+          effort,
+          model,
+          webSearchEnabled: isWebSearchEnabled,
+          activeFiles: builtContext.activeFiles,
+          capability,
+          apiKey,
+          baseUrl,
+          abortSignal: abortController.signal,
+        });
+
+        if (plannedTask && plannedTask.steps.length > 0) {
+          const planEnd = Date.now();
+          emitActivity({
+            id: `act_plan_${planStart}`,
+            type: 'capability_route',
+            title: 'Created task execution plan',
+            detail: `${plannedTask.steps.length} steps · ${plannedTask.goal}`,
+            status: 'completed',
+            startTime: planStart,
+            completedTime: planEnd,
+            durationMs: Math.max(1, planEnd - planStart),
+            resultSummary: planDecision.reason,
+          });
+        }
+      }
+
+      if (plannedTask && plannedTask.steps.length > 0) {
+        const taskExecResult = await executeTaskPlan({
+          taskPlan: plannedTask,
+          apiKey,
+          tavilyApiKey: process.env.TAVILY_API_KEY?.trim(),
+          baseUrl,
+          model,
+          modelName,
+          systemPrompt,
+          historyMessages: builtContext.messages.map(m => ({
+            role: m.role === 'assistant' ? 'assistant' : 'user',
+            content: m.content,
+          })),
+          activeFiles: builtContext.activeFiles,
+          webSearchEnabled: isWebSearchEnabled,
+          temperature,
+          maxTokens: max_tokens,
+          topP: top_p,
+          abortSignal: abortController.signal,
+          callbacks: {
+            onTaskUpdate: updatedPlan =>
+              writeSse('task_update', {
+                taskPlan: compactTaskPlanForPersistence(updatedPlan),
+              }),
+            onActivity: emitActivity,
+            onSearchStatus: statusPayload => writeSse('search_status', statusPayload),
+            onSearchResults: (sources: SearchSource[]) => writeSse('search_results', { sources }),
+            onChunk: content => writeSse('chunk', { content }),
+          },
+        });
+
+        console.log(
+          `[POST /api/chat][TaskPlanner] User: ${req.authUser?.uid}, Steps: ${plannedTask.steps.length}, Executed: ${taskExecResult.executedStepsCount}, Recovered: ${taskExecResult.recoveredStepsCount}, Failed: ${taskExecResult.failedStepsCount}, Status: ${taskExecResult.taskPlan.status}`
+        );
+
+        if (taskExecResult.aborted || abortController.signal.aborted) {
+          markRunningActivitiesInterrupted('Generation stopped by user');
+          res.end();
+          return;
+        }
+
+        const totalExecutionMs = Math.max(1, Date.now() - initStart);
+        writeSse('done', { totalDurationMs: totalExecutionMs });
+        res.end();
+        return;
+      }
+
+      // Simple requests continue using the fast normal assistant flow
       const chatResult = await runNvidiaChatWithWebTool({
         apiKey,
         tavilyApiKey: process.env.TAVILY_API_KEY?.trim(),
@@ -683,6 +791,192 @@ app.post(
       markRunningActivitiesInterrupted(message);
       if (!res.writableEnded) {
         res.write(`event: error\ndata: ${JSON.stringify({ error: message })}\n\n`);
+        res.end();
+      }
+    } finally {
+      if (keepaliveTimer) {
+        clearInterval(keepaliveTimer);
+        keepaliveTimer = null;
+      }
+    }
+  }
+);
+
+// Protected + rate-limited: Resume interrupted persistent TaskPlan from checkpoint via SSE
+app.post(
+  '/api/tasks/resume',
+  requireFirebaseAuth,
+  createRateLimitMiddleware(chatRateLimiter, 'Task resume rate limit reached.'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const apiKey = process.env.NVIDIA_API_KEY?.trim();
+    const defaultModel = process.env.NVIDIA_MODEL || DEFAULT_MODEL;
+    const baseUrl = process.env.NVIDIA_BASE_URL || 'https://integrate.api.nvidia.com/v1';
+
+    if (!apiKey) {
+      res.status(401).json({
+        error: 'NVIDIA_API_KEY is not configured on the server.',
+        code: 'MISSING_API_KEY',
+      });
+      return;
+    }
+
+    const rawTask = req.body?.task;
+    if (!rawTask || typeof rawTask !== 'object' || Array.isArray(rawTask)) {
+      res.status(400).json({ error: 'Invalid request: "task" object is required.' });
+      return;
+    }
+
+    const authedUid = req.authUser?.uid;
+    if (
+      typeof rawTask.userId === 'string' &&
+      rawTask.userId.trim() &&
+      rawTask.userId !== 'guest' &&
+      authedUid &&
+      rawTask.userId !== authedUid
+    ) {
+      res.status(403).json({ error: 'Forbidden: cannot resume a task owned by another user.' });
+      return;
+    }
+
+    if (
+      typeof rawTask.taskId !== 'string' ||
+      !rawTask.taskId.trim() ||
+      !Array.isArray(rawTask.steps) ||
+      rawTask.steps.length === 0 ||
+      rawTask.steps.length > 20
+    ) {
+      res.status(400).json({ error: 'Invalid task checkpoint payload.' });
+      return;
+    }
+
+    if (!rawTask.steps.every((s: any) => s && typeof s === 'object' && isAllowedTaskTool(s.tool))) {
+      res.status(400).json({ error: 'Task plan contains unsupported or invalid tools.' });
+      return;
+    }
+
+    const requestedModel =
+      typeof rawTask.contextSnapshot?.model === 'string' && rawTask.contextSnapshot.model.trim()
+        ? rawTask.contextSnapshot.model.trim()
+        : defaultModel;
+
+    const safeUserModel =
+      /^[a-zA-Z0-9_\-\.\/]+$/.test(requestedModel) &&
+      requestedModel.length <= 120 &&
+      isSupportedModelId(requestedModel)
+        ? requestedModel
+        : defaultModel;
+
+    const model = resolveModelEndpoint(safeUserModel);
+    const modelMatched = TARGET_MODELS.find(m => m.id === model || m.id === safeUserModel);
+    const modelName = modelMatched?.name || safeUserModel.split('/')[1] || safeUserModel;
+
+    const rawEffort = rawTask.contextSnapshot?.effort;
+    const effort: EffortLevel = ALLOWED_EFFORTS.has(rawEffort) ? rawEffort : 'mid';
+    const webSearchEnabled = Boolean(rawTask.contextSnapshot?.webSearchEnabled);
+
+    const snapshotFilesRaw = Array.isArray(rawTask.contextSnapshot?.activeFiles)
+      ? rawTask.contextSnapshot.activeFiles
+      : [];
+    const activeFiles = validateServerAttachments(snapshotFilesRaw).valid;
+
+    const resumedTask = prepareTaskPlanForResume({
+      ...(rawTask as TaskPlan),
+      userId: authedUid || rawTask.userId || 'local',
+    });
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const abortController = new AbortController();
+    let keepaliveTimer: NodeJS.Timeout | null = setInterval(() => {
+      if (!res.writableEnded && !abortController.signal.aborted) {
+        res.write(': keepalive\n\n');
+        if (typeof (res as any).flush === 'function') (res as any).flush();
+      }
+    }, SSE_KEEPALIVE_INTERVAL_MS);
+
+    res.on('close', () => {
+      if (keepaliveTimer) {
+        clearInterval(keepaliveTimer);
+        keepaliveTimer = null;
+      }
+      if (!res.writableEnded) {
+        abortController.abort();
+      }
+    });
+
+    const writeSse = (event: string, payload: unknown) => {
+      if (res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+      if (typeof (res as any).flush === 'function') (res as any).flush();
+    };
+
+    const emitActivity = (event: ActivityEvent) => {
+      writeSse('activity', { event });
+    };
+
+    const initStart = Date.now();
+    try {
+      emitActivity({
+        id: `act_resume_${initStart}`,
+        type: 'init',
+        title: 'Resuming interrupted task',
+        detail: `${resumedTask.steps.filter(s => s.status === 'completed').length}/${resumedTask.steps.length} steps already completed`,
+        status: 'completed',
+        startTime: initStart,
+        completedTime: initStart + 1,
+        durationMs: 1,
+        resultSummary: 'Restored checkpoint without repeating completed work',
+      });
+
+      const capability = detectAssistantCapability({
+        message: resumedTask.originalRequest || resumedTask.goal,
+        webSearchToggle: webSearchEnabled,
+        hasAttachments: activeFiles.length > 0,
+        hasHistoricalAttachments: false,
+      });
+      const systemPrompt = compileSkillsSystemPrompt(effort, capability);
+      const { temperature, max_tokens, top_p } = getEffectiveRequestParams(model, effort);
+
+      const execResult = await executeTaskPlan({
+        taskPlan: resumedTask,
+        apiKey,
+        tavilyApiKey: process.env.TAVILY_API_KEY?.trim(),
+        baseUrl,
+        model,
+        modelName,
+        systemPrompt,
+        activeFiles,
+        webSearchEnabled,
+        temperature,
+        maxTokens: max_tokens,
+        topP: top_p,
+        abortSignal: abortController.signal,
+        callbacks: {
+          onTaskUpdate: updatedPlan =>
+            writeSse('task_update', {
+              taskPlan: compactTaskPlanForPersistence(updatedPlan),
+            }),
+          onActivity: emitActivity,
+          onSearchStatus: statusPayload => writeSse('search_status', statusPayload),
+          onSearchResults: (sources: SearchSource[]) => writeSse('search_results', { sources }),
+          onChunk: content => writeSse('chunk', { content }),
+        },
+      });
+
+      if (execResult.aborted || abortController.signal.aborted) {
+        res.end();
+        return;
+      }
+
+      writeSse('done', { totalDurationMs: Math.max(1, Date.now() - initStart) });
+      res.end();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!res.writableEnded) {
+        writeSse('error', { error: msg });
         res.end();
       }
     } finally {

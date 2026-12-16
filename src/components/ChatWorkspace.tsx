@@ -22,6 +22,11 @@ import {
   deleteUserConversation,
   generateTitle,
 } from '../lib/chatStorage.ts';
+import {
+  persistTask,
+  findInterruptedTasks,
+} from '../lib/taskStorage.ts';
+import type { TaskPlan } from '../lib/tasks/types.ts';
 import { getAuthHeaders } from '../lib/firebase.ts';
 import {
   DEFAULT_MODEL_ID,
@@ -108,6 +113,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
   const abortControllerRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const isPollingDiagnosticsRef = useRef(false);
+  const resumingTaskIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     try {
@@ -143,16 +149,267 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     });
   };
 
+  const resumeInterruptedTask = async (
+    task: TaskPlan,
+    loadedConversations: Conversation[]
+  ) => {
+    if (!task?.taskId || resumingTaskIdsRef.current.has(task.taskId)) return;
+    resumingTaskIdsRef.current.add(task.taskId);
+
+    const streamStartTime = Date.now();
+    const targetConvId =
+      task.conversationId && loadedConversations.some(c => c.id === task.conversationId)
+        ? task.conversationId
+        : loadedConversations[0]?.id;
+
+    if (!targetConvId) {
+      resumingTaskIdsRef.current.delete(task.taskId);
+      return;
+    }
+
+    const baseConv = loadedConversations.find(c => c.id === targetConvId)!;
+    const existingMsgIdx = task.messageId
+      ? baseConv.messages.findIndex(m => m.id === task.messageId)
+      : -1;
+    const assistantMessageId =
+      existingMsgIdx >= 0 ? baseConv.messages[existingMsgIdx].id : `msg_${streamStartTime}_a`;
+
+    const existingActivities: ActivityEvent[] =
+      existingMsgIdx >= 0 ? [...(baseConv.messages[existingMsgIdx].activities || [])] : [];
+    const existingSources: SearchSource[] =
+      existingMsgIdx >= 0 ? [...(baseConv.messages[existingMsgIdx].sources || [])] : [...(task.sources || [])];
+
+    const initialConv: Conversation = {
+      ...baseConv,
+      messages:
+        existingMsgIdx >= 0
+          ? baseConv.messages.map((m, idx) =>
+              idx === existingMsgIdx ? { ...m, taskPlan: task, error: false } : m
+            )
+          : [
+              ...baseConv.messages,
+              {
+                id: assistantMessageId,
+                role: 'assistant',
+                content: '',
+                createdAt: new Date(streamStartTime).toISOString(),
+                sources: existingSources,
+                activities: existingActivities,
+                taskPlan: task,
+              },
+            ],
+    };
+
+    setActiveConversationId(targetConvId);
+    setConversations(prev => prev.map(c => (c.id === targetConvId ? initialConv : c)));
+    setIsGenerating(true);
+
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    let accumulatedContent = '';
+    let latestTaskPlan: TaskPlan = task;
+    let messageSources: SearchSource[] = existingSources;
+    const messageActivities: ActivityEvent[] = existingActivities;
+
+    try {
+      const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
+      const response = await fetch('/api/tasks/resume', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ task }),
+        signal: controller.signal,
+      });
+
+      if (!response.ok || !response.body) {
+        const errJson = await response.json().catch(() => ({ error: response.statusText }));
+        throw new Error(errJson.error || `Resume HTTP ${response.status}`);
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let streamBuffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (value) {
+          streamBuffer += decoder.decode(value, { stream: !done });
+        } else if (done) {
+          streamBuffer += decoder.decode();
+        }
+
+        const events = streamBuffer.split(/\r?\n\r?\n/);
+        streamBuffer = done ? '' : (events.pop() || '');
+
+        for (const evt of events) {
+          if (!evt.trim()) continue;
+          const lines = evt.split(/\r?\n/);
+          let eventType = 'message';
+          let dataStr = '';
+          for (const line of lines) {
+            if (line.startsWith(':')) continue;
+            if (line.startsWith('event:')) eventType = line.slice(6).trim();
+            else if (line.startsWith('data:')) dataStr += (dataStr ? '\n' : '') + line.slice(5).trim();
+          }
+          if (!dataStr) continue;
+
+          if (eventType === 'task_update') {
+            try {
+              const payload = JSON.parse(dataStr);
+              if (payload?.taskPlan) {
+                latestTaskPlan = {
+                  ...(payload.taskPlan as TaskPlan),
+                  conversationId: targetConvId,
+                  messageId: assistantMessageId,
+                };
+                persistTask(userId, latestTaskPlan).catch(() => {});
+                setConversations(prev =>
+                  prev.map(c =>
+                    c.id !== targetConvId
+                      ? c
+                      : {
+                          ...c,
+                          messages: c.messages.map(m =>
+                            m.id === assistantMessageId ? { ...m, taskPlan: latestTaskPlan } : m
+                          ),
+                        }
+                  )
+                );
+              }
+            } catch {
+              // ignore
+            }
+          } else if (eventType === 'activity') {
+            try {
+              const actData = JSON.parse(dataStr);
+              if (actData?.event) {
+                const act = actData.event as ActivityEvent;
+                const idx = messageActivities.findIndex(a => a.id === act.id);
+                if (idx >= 0) messageActivities[idx] = act;
+                else messageActivities.push(act);
+                const snap = [...messageActivities];
+                setConversations(prev =>
+                  prev.map(c =>
+                    c.id !== targetConvId
+                      ? c
+                      : {
+                          ...c,
+                          messages: c.messages.map(m =>
+                            m.id === assistantMessageId ? { ...m, activities: snap } : m
+                          ),
+                        }
+                  )
+                );
+              }
+            } catch {
+              // ignore
+            }
+          } else if (eventType === 'search_results') {
+            try {
+              const resData = JSON.parse(dataStr);
+              if (Array.isArray(resData.sources)) {
+                messageSources = resData.sources;
+                const snap = [...messageSources];
+                setConversations(prev =>
+                  prev.map(c =>
+                    c.id !== targetConvId
+                      ? c
+                      : {
+                          ...c,
+                          messages: c.messages.map(m =>
+                            m.id === assistantMessageId ? { ...m, sources: snap } : m
+                          ),
+                        }
+                  )
+                );
+              }
+            } catch {
+              // ignore
+            }
+          } else if (eventType === 'chunk') {
+            try {
+              const chunkData = JSON.parse(dataStr);
+              if (chunkData?.content) {
+                accumulatedContent += chunkData.content;
+                setConversations(prev =>
+                  prev.map(c =>
+                    c.id !== targetConvId
+                      ? c
+                      : {
+                          ...c,
+                          messages: c.messages.map(m =>
+                            m.id === assistantMessageId
+                              ? {
+                                  ...m,
+                                  content: accumulatedContent,
+                                  sources: messageSources,
+                                  activities: messageActivities,
+                                  taskPlan: latestTaskPlan,
+                                }
+                              : m
+                          ),
+                        }
+                  )
+                );
+              }
+            } catch {
+              // ignore
+            }
+          }
+        }
+
+        if (done) break;
+      }
+
+      const finalConv: Conversation = {
+        ...initialConv,
+        updatedAt: new Date().toISOString(),
+        messages: initialConv.messages.map(m =>
+          m.id === assistantMessageId
+            ? {
+                ...m,
+                content: accumulatedContent || m.content || 'Resumed task finished.',
+                sources: messageSources,
+                activities: messageActivities,
+                taskPlan: latestTaskPlan,
+                totalDurationMs: Math.max(1, Date.now() - streamStartTime),
+              }
+            : m
+        ),
+      };
+      setConversations(prev => prev.map(c => (c.id === targetConvId ? finalConv : c)));
+      await persistTask(userId, latestTaskPlan).catch(() => {});
+      await persistConversation(userId, finalConv).catch(() => {});
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      if (errMsg && !controller.signal.aborted) {
+        console.warn('Auto-resume failed:', errMsg);
+      }
+    } finally {
+      setIsGenerating(false);
+      setSearchStatus(null);
+      abortControllerRef.current = null;
+    }
+  };
+
   useEffect(() => {
     let mounted = true;
     async function load() {
       const convs = await fetchUserConversations(userId);
-      if (mounted) {
-        setConversations(convs);
-        if (convs.length > 0 && !activeConversationId) {
-          setActiveConversationId(convs[0].id);
-          setEffort(convs[0].effort || 'mid');
+      if (!mounted) return;
+      setConversations(convs);
+      if (convs.length > 0 && !activeConversationId) {
+        setActiveConversationId(convs[0].id);
+        setEffort(convs[0].effort || 'mid');
+      }
+
+      try {
+        const interrupted = await findInterruptedTasks(userId);
+        if (mounted && interrupted.length > 0) {
+          await resumeInterruptedTask(interrupted[0], convs);
         }
+      } catch (err) {
+        console.warn('Interrupted task inspection warning:', err);
       }
     }
     load();
@@ -488,6 +745,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
     let accumulatedContent = '';
     let messageSources: SearchSource[] = [];
     let messageActivities: ActivityEvent[] = [];
+    let messageTaskPlan: TaskPlan | undefined = undefined;
 
     try {
       const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
@@ -499,6 +757,8 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
           effort,
           webSearch,
           model: selectedModel,
+          conversationId: targetConv.id,
+          messageId: assistantMessageId,
           ...(currentAttachments && currentAttachments.length > 0 ? { attachments: currentAttachments } : {}),
         }),
         signal: controller.signal,
@@ -553,7 +813,40 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
 
           if (!dataStr) continue;
 
-          if (eventType === 'activity') {
+          if (eventType === 'task_update') {
+            try {
+              const planData = JSON.parse(dataStr);
+              if (planData?.taskPlan) {
+                messageTaskPlan = {
+                  ...(planData.taskPlan as TaskPlan),
+                  conversationId: targetConv.id,
+                  messageId: assistantMessageId,
+                };
+                persistTask(userId, messageTaskPlan).catch(() => {});
+
+                const latestPlan = messageTaskPlan;
+                const liveElapsed = Date.now() - streamStartTime;
+                setConversations(prev =>
+                  prev.map(c => {
+                    if (c.id !== targetConv.id) return c;
+                    return {
+                      ...c,
+                      messages: c.messages.map(m => {
+                        if (m.id !== assistantMessageId) return m;
+                        return {
+                          ...m,
+                          taskPlan: latestPlan,
+                          totalDurationMs: liveElapsed,
+                        };
+                      }),
+                    };
+                  })
+                );
+              }
+            } catch {
+              // ignore
+            }
+          } else if (eventType === 'activity') {
             try {
               const actData = JSON.parse(dataStr);
               if (actData?.event) {
@@ -706,6 +999,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
             createdAt: new Date(streamStartTime).toISOString(),
             sources: messageSources,
             activities: messageActivities,
+            ...(messageTaskPlan ? { taskPlan: messageTaskPlan } : {}),
             totalDurationMs: finalTotalDurationMs,
             thinkingDurationMs: finalThinkingDurationMs,
           },
@@ -715,6 +1009,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({ isDark, onToggleDa
       setConversations(prev => prev.map(c => (c.id === finalConversation.id ? finalConversation : c)));
 
       try {
+        if (messageTaskPlan) {
+          await persistTask(userId, messageTaskPlan);
+        }
         await persistConversation(userId, finalConversation);
       } catch (storageErr) {
         console.warn('Storage persistence warning (UI message preserved):', storageErr);

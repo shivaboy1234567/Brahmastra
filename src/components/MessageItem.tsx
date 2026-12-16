@@ -282,10 +282,11 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           </div>
         ) : (
           <div className="w-full space-y-3 min-w-0">
-            {/* Live Show Work Activity Timeline */}
-            {message.activities && message.activities.length > 0 && (
+            {/* Live Show Work Activity Timeline & Task Plan */}
+            {((message.activities && message.activities.length > 0) || Boolean(message.taskPlan)) && (
               <ShowWorkTimeline
                 activities={message.activities}
+                taskPlan={message.taskPlan}
                 isStreaming={isStreaming}
                 globalShowWork={globalShowWork}
                 totalDurationMs={message.totalDurationMs}

@@ -97,13 +97,13 @@ export const EffortSlider: React.FC<EffortSliderProps> = ({
       {/* Active Effort Heading & Subtitle */}
       <div className={compact ? 'flex items-baseline justify-between gap-2' : 'text-center space-y-0.5'}>
         <div
-          className={`font-semibold text-[#8F5E00] dark:text-[#F5B82E] ${
+          className={`font-semibold text-[var(--accent-gold-text)] ${
             compact ? 'text-xs' : 'text-sm'
           }`}
         >
           {currentOption.label}
         </div>
-        <div className="text-[11px] text-[#5C5C57] dark:text-[#A4A4A0] truncate">
+        <div className="text-[11px] text-[var(--ink-secondary)] truncate">
           {currentOption.desc}
         </div>
       </div>
@@ -123,11 +123,11 @@ export const EffortSlider: React.FC<EffortSliderProps> = ({
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         onKeyDown={handleKeyDown}
-        className="relative h-8 w-full rounded-full bg-[#E8E6DF] dark:bg-[#2A2D32] cursor-pointer touch-none select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E]"
+        className="relative h-8 w-full rounded-full bg-black/[0.08] dark:bg-white/[0.1] cursor-pointer touch-none select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]"
       >
         {/* Filled Gold Capsule Segment */}
         <div
-          className="absolute inset-y-0 left-0 rounded-full bg-[#F5B82E] transition-[width] duration-150 ease-out"
+          className="absolute inset-y-0 left-0 rounded-full bg-[var(--accent-gold)] transition-[width] duration-150 ease-out"
           style={{
             width: `calc(32px + (100% - 32px) * ${fraction})`,
           }}
@@ -146,8 +146,8 @@ export const EffortSlider: React.FC<EffortSliderProps> = ({
               aria-hidden="true"
               className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full pointer-events-none transition-colors ${
                 isFilled
-                  ? 'bg-[#18181A]/35'
-                  : 'bg-[#5C5C57]/45 dark:bg-[#A4A4A0]/40'
+                  ? 'bg-black/35'
+                  : 'bg-[var(--ink-secondary)]/45'
               }`}
               style={{
                 left: `calc(16px + (100% - 32px) * ${stopFraction})`,
@@ -180,10 +180,10 @@ export const EffortSlider: React.FC<EffortSliderProps> = ({
                 onChange(opt.level);
                 onAfterSelect?.();
               }}
-              className={`py-1 rounded-lg text-[11px] text-center transition-colors cursor-pointer whitespace-nowrap ${
+              className={`min-h-[36px] px-1 rounded-lg text-[11px] flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] ${
                 isSelected
-                  ? 'font-semibold text-[#18181A] dark:text-[#F3F3F0]'
-                  : 'text-[#8A8A84] dark:text-[#777A80] hover:text-[#18181A] dark:hover:text-[#F3F3F0]'
+                  ? 'font-semibold text-[var(--ink-primary)]'
+                  : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
               }`}
             >
               {opt.label}

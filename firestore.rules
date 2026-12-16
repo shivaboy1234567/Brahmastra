@@ -85,6 +85,53 @@ service cloud.firestore {
              data.updatedAt is timestamp;
     }
 
+    function isValidTask(data, userId, taskId) {
+      return data.keys().hasAll([
+               'taskId',
+               'userId',
+               'goal',
+               'originalRequest',
+               'status',
+               'steps',
+               'createdAt',
+               'updatedAt',
+               'lastCheckpointAt'
+             ]) &&
+             data.keys().hasOnly([
+               'taskId',
+               'userId',
+               'conversationId',
+               'messageId',
+               'goal',
+               'originalRequest',
+               'status',
+               'steps',
+               'sources',
+               'createdAt',
+               'updatedAt',
+               'lastCheckpointAt',
+               'completedAt',
+               'totalDurationMs',
+               'finalSummary',
+               'resumedFromCheckpoint',
+               'contextSnapshot'
+             ]) &&
+             data.taskId == taskId &&
+             data.userId == userId &&
+             data.goal is string && data.goal.size() >= 1 && data.goal.size() <= 1000 &&
+             data.originalRequest is string && data.originalRequest.size() >= 1 && data.originalRequest.size() <= 50000 &&
+             (data.status in ['planned', 'running', 'completed', 'recovering', 'failed', 'blocked']) &&
+             data.steps is list && data.steps.size() >= 1 && data.steps.size() <= 20 &&
+             data.createdAt is string && data.createdAt.size() <= 64 &&
+             data.updatedAt is string && data.updatedAt.size() <= 64 &&
+             data.lastCheckpointAt is string && data.lastCheckpointAt.size() <= 64 &&
+             (!('conversationId' in data) || (data.conversationId is string && data.conversationId.size() <= 128)) &&
+             (!('messageId' in data) || (data.messageId is string && data.messageId.size() <= 128)) &&
+             (!('completedAt' in data) || (data.completedAt is string && data.completedAt.size() <= 64)) &&
+             (!('finalSummary' in data) || (data.finalSummary is string && data.finalSummary.size() <= 2000)) &&
+             (!('resumedFromCheckpoint' in data) || (data.resumedFromCheckpoint is bool));
+    }
+
     match /users/{userId} {
       allow read, write: if isOwner(userId);
 
@@ -135,6 +182,19 @@ service cloud.firestore {
                            'defaultValues',
                            'updatedAt'
                          ]);
+      }
+
+      match /tasks/{taskId} {
+        allow get, delete: if isOwner(userId) && isValidId(taskId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(taskId) &&
+                         isValidTask(incoming(), userId, taskId);
+        allow update: if isOwner(userId) &&
+                         isValidId(taskId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().taskId == existing().taskId &&
+                         isValidTask(incoming(), userId, taskId);
       }
     }
   }

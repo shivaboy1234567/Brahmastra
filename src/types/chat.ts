@@ -1,10 +1,12 @@
+import type { TaskPlan } from '../lib/tasks/types.ts';
+
 export type Role = 'user' | 'assistant' | 'system';
 
 export type EffortLevel = 'low' | 'mid' | 'high' | 'max';
 
 export const EFFORT_OPTIONS: { level: EffortLevel; label: string; desc: string }[] = [
   { level: 'low', label: 'Low', desc: 'Fast & concise responses' },
-  { level: 'mid', label: 'Balanced', desc: 'Balanced speed and reasoning depth' },
+  { level: 'mid', label: 'Medium', desc: 'Balanced speed and reasoning depth' },
   { level: 'high', label: 'High', desc: 'Thorough step-by-step reasoning' },
   { level: 'max', label: 'Max', desc: 'Deep analytical and code synthesis' },
 ];
@@ -110,6 +112,7 @@ export interface ChatMessage {
   usedWebSearch?: boolean;
   sources?: SearchSource[];
   activities?: ActivityEvent[];
+  taskPlan?: TaskPlan;
   thinkingDurationMs?: number;
   totalDurationMs?: number;
   error?: boolean;

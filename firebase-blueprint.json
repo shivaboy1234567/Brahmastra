@@ -156,6 +156,99 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Persistent multi-step execution plan and checkpoint state owned by a user",
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Unique task identifier matching document ID"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the task owner"
+        },
+        "conversationId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Associated conversation ID"
+        },
+        "messageId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Associated assistant message ID"
+        },
+        "goal": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Concise task outcome summary"
+        },
+        "originalRequest": {
+          "type": "string",
+          "maxLength": 50000,
+          "description": "Original user prompt"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["planned", "running", "completed", "recovering", "failed", "blocked"],
+          "description": "Current overall execution status"
+        },
+        "steps": {
+          "type": "array",
+          "description": "Ordered DAG steps with dependencies, retry counts, and outputs (max 20)"
+        },
+        "sources": {
+          "type": "array",
+          "description": "Collected verified search sources"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp of creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last update"
+        },
+        "lastCheckpointAt": {
+          "type": "string",
+          "description": "ISO timestamp of latest persisted checkpoint"
+        },
+        "completedAt": {
+          "type": "string",
+          "description": "ISO timestamp when task finished"
+        },
+        "totalDurationMs": {
+          "type": "number",
+          "description": "Total task execution duration in milliseconds"
+        },
+        "finalSummary": {
+          "type": "string",
+          "description": "Truncated summary of final response"
+        },
+        "resumedFromCheckpoint": {
+          "type": "boolean",
+          "description": "Whether this task resumed after interruption"
+        },
+        "contextSnapshot": {
+          "type": "object",
+          "description": "Non-secret execution context (model, effort, web toggle, compact file refs)"
+        }
+      },
+      "required": [
+        "taskId",
+        "userId",
+        "goal",
+        "originalRequest",
+        "status",
+        "steps",
+        "createdAt",
+        "updatedAt",
+        "lastCheckpointAt"
+      ]
     }
   },
   "firestore": {
@@ -170,6 +263,10 @@
     "/users/{userId}/tools/{toolId}": {
       "schema": "Tool",
       "description": "Saved custom interactive tools owned by a user"
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": "Task",
+      "description": "Persistent multi-step task plans and execution checkpoints owned by a user"
     }
   }
 }

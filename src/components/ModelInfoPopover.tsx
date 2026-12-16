@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
+  ArrowLeft,
   Check,
   Clock,
   Copy,
@@ -11,60 +11,26 @@ import {
   buildModelPopoverData,
   MergedModelItem,
 } from '../lib/models/presentation.ts';
+import { PublisherFavicon } from './PublisherFavicon.tsx';
 
-export interface RectBox {
-  top: number;
-  left: number;
-  right: number;
-  bottom: number;
-  width: number;
-  height: number;
-}
-
-interface ModelInfoPopoverProps {
+export interface ModelDetailsPanelProps {
   item: MergedModelItem;
-  anchorRect: RectBox | null;
-  dropdownRect: RectBox | null;
-  isPinned: boolean;
   isRetrying?: boolean;
   isFullScanActive?: boolean;
-  onMouseEnter?: () => void;
-  onMouseLeave?: () => void;
   onClose: () => void;
   onRetryModel?: (modelId: string) => void;
+  onSelectAndClose?: (modelId: string) => void;
 }
 
-const POPOVER_WIDTH = 344;
-const VIEWPORT_MARGIN = 12;
-
-export const ModelInfoPopover: React.FC<ModelInfoPopoverProps> = ({
+export const ModelDetailsPanel: React.FC<ModelDetailsPanelProps> = ({
   item,
-  anchorRect,
-  dropdownRect,
-  isPinned,
   isRetrying = false,
   isFullScanActive = false,
-  onMouseEnter,
-  onMouseLeave,
   onClose,
   onRetryModel,
+  onSelectAndClose,
 }) => {
   const [copiedId, setCopiedId] = useState(false);
-  const [viewport, setViewport] = useState(() => ({
-    width: typeof window !== 'undefined' ? window.innerWidth : 1280,
-    height: typeof window !== 'undefined' ? window.innerHeight : 800,
-  }));
-
-  useEffect(() => {
-    const updateViewport = () => {
-      setViewport({
-        width: window.innerWidth,
-        height: window.innerHeight,
-      });
-    };
-    window.addEventListener('resize', updateViewport);
-    return () => window.removeEventListener('resize', updateViewport);
-  }, []);
 
   useEffect(() => {
     setCopiedId(false);
@@ -74,43 +40,6 @@ export const ModelInfoPopover: React.FC<ModelInfoPopoverProps> = ({
     () => buildModelPopoverData(item.catalog, item.health),
     [item.catalog, item.health]
   );
-
-  const isCompactViewport = viewport.width < 680;
-
-  const desktopStyle = useMemo<React.CSSProperties>(() => {
-    if (isCompactViewport || !anchorRect) {
-      return {};
-    }
-
-    const width = Math.min(POPOVER_WIDTH, viewport.width - VIEWPORT_MARGIN * 2);
-    const refRight = dropdownRect?.right ?? anchorRect.right;
-    const refLeft = dropdownRect?.left ?? anchorRect.left;
-
-    let left = refRight + 10;
-    if (left + width > viewport.width - VIEWPORT_MARGIN) {
-      const leftSide = refLeft - width - 10;
-      if (leftSide >= VIEWPORT_MARGIN) {
-        left = leftSide;
-      } else {
-        left = Math.max(VIEWPORT_MARGIN, viewport.width - width - VIEWPORT_MARGIN);
-      }
-    }
-
-    const maxHeight = Math.min(520, viewport.height - VIEWPORT_MARGIN * 2);
-    const preferredTop = anchorRect.top - 10;
-    const clampedTop = Math.max(
-      VIEWPORT_MARGIN,
-      Math.min(preferredTop, viewport.height - maxHeight - VIEWPORT_MARGIN)
-    );
-
-    return {
-      position: 'fixed',
-      top: `${clampedTop}px`,
-      left: `${left}px`,
-      width: `${width}px`,
-      maxHeight: `${maxHeight}px`,
-    };
-  }, [isCompactViewport, anchorRect, dropdownRect, viewport]);
 
   const handleCopyId = async () => {
     try {
@@ -122,207 +51,214 @@ export const ModelInfoPopover: React.FC<ModelInfoPopoverProps> = ({
     }
   };
 
-  if (typeof document === 'undefined') {
-    return null;
-  }
-
-  const cardBody = (
-    <div
-      data-model-info-popover="true"
-      role="dialog"
+  return (
+    <section
+      data-model-details-panel="true"
       aria-label={`${data.displayName} details`}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-      style={isCompactViewport ? undefined : desktopStyle}
-      className={
-        isCompactViewport
-          ? 'w-full max-w-md rounded-2xl bm-popover border shadow-2xl p-4 text-xs overflow-y-auto max-h-[82dvh] space-y-3.5'
-          : 'z-[70] rounded-2xl bm-popover border shadow-2xl p-4 text-xs overflow-y-auto space-y-3.5'
-      }
+      className="max-[679px]:fixed max-[679px]:inset-x-0 max-[679px]:top-14 max-[679px]:bottom-0 max-[679px]:z-30 min-[680px]:flex-1 min-[680px]:min-w-0 min-[680px]:border-l border-[var(--border-hairline)] bg-[var(--surface-popover)] flex flex-col overflow-hidden text-xs"
     >
-      {/* Header */}
-      <div className="flex items-start justify-between gap-2.5">
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h4 className="text-sm font-semibold text-stone-900 dark:text-stone-100 leading-tight">
-              {data.displayName}
-            </h4>
-            <span
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${data.tier.badgeClass}`}
-            >
-              <span className={`w-1.5 h-1.5 rounded-full ${data.tier.dotClass}`} />
-              {data.tier.label}
-            </span>
-          </div>
-          <p className="text-[11px] text-stone-500 dark:text-stone-400">
-            {data.publisher} · {data.provider}
-          </p>
-        </div>
+      {/* Mobile Sticky Top Header */}
+      <div className="min-[680px]:hidden sticky top-0 z-10 flex items-center justify-between gap-2 px-3 py-2 border-b border-[var(--border-hairline)] bg-[var(--surface-popover)] shrink-0">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Back to model list"
+          className="min-h-[36px] min-w-[36px] px-2 rounded-lg inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4 shrink-0" />
+          <span>Models</span>
+        </button>
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+          Details
+        </span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close model details"
+          className="min-h-[36px] min-w-[36px] rounded-lg flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
 
-        {(isPinned || isCompactViewport) && (
+      {/* Scrollable Details Content */}
+      <div className="flex-1 overflow-y-auto p-4 space-y-3.5 smooth-scroll">
+        {/* Header */}
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h4 className="text-sm font-semibold text-[var(--ink-primary)] leading-tight">
+                {data.displayName}
+              </h4>
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--ink-secondary)]">
+                <span className={`w-1.5 h-1.5 rounded-full ${data.tier.dotClass}`} />
+                <span>{data.tier.label}</span>
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 text-[11px] text-[var(--ink-secondary)]">
+              <PublisherFavicon
+                publisher={data.publisher}
+                domain={data.publisherDomain}
+                size={18}
+                decorative
+              />
+              <span className="truncate">
+                {data.publisher} · {data.provider}
+              </span>
+            </div>
+          </div>
+
           <button
             type="button"
             onClick={onClose}
             aria-label="Close model details"
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-stone-400 hover:text-stone-800 dark:hover:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer shrink-0"
+            className="hidden min-[680px]:flex min-h-[36px] min-w-[36px] rounded-lg items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.05] transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
-        )}
-      </div>
-
-      {/* Model ID + Copy */}
-      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-stone-100/80 dark:bg-stone-900/70 border border-stone-200/75 dark:border-stone-800">
-        <code className="text-[11px] font-mono text-stone-700 dark:text-stone-300 truncate select-all">
-          {data.modelId}
-        </code>
-        <button
-          type="button"
-          onClick={handleCopyId}
-          aria-label="Copy model ID"
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium text-stone-600 dark:text-stone-300 hover:bg-white dark:hover:bg-stone-800 border border-transparent hover:border-stone-200 dark:hover:border-stone-700 transition-colors cursor-pointer shrink-0"
-        >
-          {copiedId ? (
-            <>
-              <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-              <span className="text-emerald-700 dark:text-emerald-400">Copied</span>
-            </>
-          ) : (
-            <>
-              <Copy className="w-3 h-3" />
-              <span>Copy ID</span>
-            </>
-          )}
-        </button>
-      </div>
-
-      {/* Description */}
-      <p className="text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
-        {data.description}
-      </p>
-
-      {/* Verified Catalog Specifications */}
-      <div className="rounded-xl border border-stone-200/75 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40 divide-y divide-stone-200/70 dark:divide-stone-800/80">
-        <div className="px-3 py-2 flex items-center justify-between gap-3">
-          <span className="text-[11px] text-stone-500 dark:text-stone-400">Context length</span>
-          <span className="text-[11px] font-medium text-stone-900 dark:text-stone-100 text-right tabular-nums">
-            {data.contextDisplay}
-          </span>
         </div>
-        <div className="px-3 py-2 flex items-center justify-between gap-3">
-          <span className="text-[11px] text-stone-500 dark:text-stone-400">Input modalities</span>
-          <span className="text-[11px] font-medium text-stone-900 dark:text-stone-100 capitalize">
-            {data.inputModalities.join(', ')}
-          </span>
-        </div>
-        <div className="px-3 py-2 grid grid-cols-3 gap-2">
-          <div>
-            <p className="text-[10px] text-stone-500 dark:text-stone-400">Reasoning</p>
-            <p className="text-[11px] font-medium text-stone-900 dark:text-stone-100">
-              {data.reasoningSupport ? 'Supported' : 'No'}
-            </p>
-          </div>
-          <div>
-            <p className="text-[10px] text-stone-500 dark:text-stone-400">Tool calling</p>
-            <p className="text-[11px] font-medium text-stone-900 dark:text-stone-100">
-              {data.toolCallingSupport ? 'Supported' : 'No'}
-            </p>
-          </div>
-          <div>
-            <p className="text-[10px] text-stone-500 dark:text-stone-400">Streaming</p>
-            <p className="text-[11px] font-medium text-stone-900 dark:text-stone-100">
-              {data.streamingSupport ? 'Supported' : 'No'}
-            </p>
-          </div>
-        </div>
-      </div>
 
-      {/* Capability Labels */}
-      {data.capabilityLabels.length > 0 && (
-        <div className="space-y-1.5">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 dark:text-stone-500">
-            Capabilities
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {data.capabilityLabels.map(cap => (
-              <span
-                key={cap}
-                className="px-2 py-0.5 rounded-md border border-stone-200/80 dark:border-stone-700/80 bg-white/80 dark:bg-stone-800/60 text-[11px] font-medium text-stone-700 dark:text-stone-300"
-              >
-                {cap}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Live Diagnostics Status */}
-      <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 p-3 space-y-2 bg-white/70 dark:bg-stone-900/50">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold text-stone-700 dark:text-stone-200">
-            Live Diagnostics
-          </span>
-          <span
-            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-medium ${data.status.badgeClass}`}
+        {/* Copyable Model ID */}
+        <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-[var(--surface-subtle)] border border-[var(--border-hairline)]">
+          <code className="text-[11px] font-mono text-[var(--ink-secondary)] truncate select-all">
+            {data.modelId}
+          </code>
+          <button
+            type="button"
+            onClick={handleCopyId}
+            aria-label="Copy model ID"
+            className="min-h-[36px] inline-flex items-center gap-1 px-2.5 rounded-lg text-[11px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-card)] transition-colors cursor-pointer shrink-0"
           >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${data.status.dotClass} ${
-                data.status.pulse ? 'animate-pulse' : ''
-              }`}
-            />
-            {data.status.label}
-          </span>
+            {copiedId ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span className="text-emerald-700 dark:text-emerald-400">Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy</span>
+              </>
+            )}
+          </button>
         </div>
 
-        <div className="flex items-center justify-between gap-3 text-[11px] text-stone-500 dark:text-stone-400">
-          <span className="inline-flex items-center gap-1">
-            <Clock className="w-3 h-3" />
-            <span>Checked: {data.lastCheckedDisplay}</span>
-          </span>
-          {data.latencyDisplay && (
-            <span className="font-mono font-medium text-stone-800 dark:text-stone-200 tabular-nums">
-              {data.latencyDisplay}
-            </span>
-          )}
-        </div>
-
-        <p className="text-[11px] text-stone-600 dark:text-stone-300 leading-snug">
-          {data.errorMessage || data.status.detailText}
+        {/* Description */}
+        <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
+          {data.description}
         </p>
 
-        {onRetryModel && data.status.status !== 'checking' && (
-          <div className="pt-0.5 flex justify-end">
-            <button
-              type="button"
-              disabled={isRetrying || isFullScanActive}
-              onClick={() => onRetryModel(data.modelId)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-[11px] font-medium text-stone-700 dark:text-stone-200 hover:border-amber-400 hover:text-amber-700 dark:hover:text-amber-300 transition-colors disabled:opacity-50 cursor-pointer"
-            >
-              <RefreshCw className={`w-3 h-3 ${isRetrying ? 'animate-spin' : ''}`} />
-              <span>{isRetrying ? 'Probing…' : 'Probe model'}</span>
-            </button>
+        {/* Verified Catalog Specifications */}
+        <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-subtle)] divide-y divide-[var(--border-hairline)]">
+          <div className="px-3 py-2 flex items-center justify-between gap-3">
+            <span className="text-[11px] text-[var(--ink-muted)]">Context length</span>
+            <span className="text-[11px] font-medium text-[var(--ink-primary)] text-right tabular-nums">
+              {data.contextDisplay}
+            </span>
+          </div>
+          <div className="px-3 py-2 flex items-center justify-between gap-3">
+            <span className="text-[11px] text-[var(--ink-muted)]">Input modalities</span>
+            <span className="text-[11px] font-medium text-[var(--ink-primary)] capitalize">
+              {data.inputModalities.join(', ')}
+            </span>
+          </div>
+          <div className="px-3 py-2 grid grid-cols-3 gap-2">
+            <div>
+              <p className="text-[10px] text-[var(--ink-muted)]">Reasoning</p>
+              <p className="text-[11px] font-medium text-[var(--ink-primary)]">
+                {data.reasoningSupport ? 'Yes' : 'No'}
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] text-[var(--ink-muted)]">Tool calling</p>
+              <p className="text-[11px] font-medium text-[var(--ink-primary)]">
+                {data.toolCallingSupport ? 'Yes' : 'No'}
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] text-[var(--ink-muted)]">Streaming</p>
+              <p className="text-[11px] font-medium text-[var(--ink-primary)]">
+                {data.streamingSupport ? 'Yes' : 'No'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Capability Labels */}
+        {data.capabilityLabels.length > 0 && (
+          <div className="space-y-1">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+              Capabilities
+            </p>
+            <p className="text-[11px] text-[var(--ink-secondary)] leading-relaxed">
+              {data.capabilityLabels.join(' · ')}
+            </p>
           </div>
         )}
+
+        {/* Live Diagnostics */}
+        <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-card)] p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-[var(--ink-primary)]">
+              Live Diagnostics
+            </span>
+            <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${data.status.textClass}`}>
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${data.status.dotClass} ${
+                  data.status.pulse ? 'animate-pulse' : ''
+                }`}
+              />
+              <span>{data.status.label}</span>
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 text-[11px] text-[var(--ink-muted)]">
+            <span className="inline-flex items-center gap-1">
+              <Clock className="w-3 h-3" />
+              <span>Checked: {data.lastCheckedDisplay}</span>
+            </span>
+            {data.latencyDisplay && (
+              <span className="font-mono font-medium text-[var(--ink-primary)] tabular-nums">
+                {data.latencyDisplay}
+              </span>
+            )}
+          </div>
+
+          <p className="text-[11px] text-[var(--ink-secondary)] leading-snug">
+            {data.errorMessage || data.status.detailText}
+          </p>
+
+          {onRetryModel && data.status.status !== 'checking' && (
+            <div className="pt-0.5 flex justify-end">
+              <button
+                type="button"
+                disabled={isRetrying || isFullScanActive}
+                onClick={() => onRetryModel(data.modelId)}
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-subtle)] text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent-gold)] hover:text-[var(--accent-gold-text)] transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRetrying ? 'animate-spin' : ''}`} />
+                <span>{isRetrying ? 'Probing…' : 'Probe model'}</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+
+      {/* Mobile Sticky Bottom Primary CTA */}
+      {onSelectAndClose && (
+        <div className="min-[680px]:hidden sticky bottom-0 z-10 px-4 py-3 border-t border-[var(--border-hairline)] bg-[var(--surface-popover)] pb-safe shrink-0">
+          <button
+            type="button"
+            onClick={() => onSelectAndClose(data.modelId)}
+            className="min-h-[44px] w-full rounded-xl bg-[var(--accent-gold)] hover:bg-[var(--accent-gold-hover)] text-[#18181A] font-semibold text-xs transition-colors cursor-pointer"
+          >
+            Use this model
+          </button>
+        </div>
+      )}
+    </section>
   );
-
-  if (isCompactViewport) {
-    return createPortal(
-      <div
-        data-model-info-popover="true"
-        className="fixed inset-0 z-[70] bg-stone-950/40 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-3"
-        onMouseDown={e => {
-          if (e.target === e.currentTarget) {
-            onClose();
-          }
-        }}
-      >
-        {cardBody}
-      </div>,
-      document.body
-    );
-  }
-
-  return createPortal(cardBody, document.body);
 };
+
+export const ModelInfoPopover = ModelDetailsPanel;

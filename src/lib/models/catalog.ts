@@ -14,6 +14,7 @@ export interface CatalogModel {
   modelId: string;
   displayName: string;
   publisher: string;
+  publisherDomain: string;
   provider: 'NVIDIA NIM';
   description: string;
   capabilityLabels: string[];
@@ -30,20 +31,39 @@ export interface CatalogModel {
   effortOverrides?: Partial<Record<EffortLevel, Partial<ModelDefaultParams>>>;
 }
 
+export const PUBLISHER_DOMAINS: Record<string, string> = {
+  NVIDIA: 'nvidia.com',
+  'Thinking Machines': 'thinkingmachines.ai',
+  'Z.ai': 'z.ai',
+  MiniMax: 'minimax.io',
+  Poolside: 'poolside.ai',
+  'Moonshot AI': 'moonshot.ai',
+  Alibaba: 'qwen.ai',
+  DeepSeek: 'deepseek.com',
+  OpenAI: 'openai.com',
+  Mistral: 'mistral.ai',
+  BigCode: 'bigcode-project.org',
+};
+
+export function getPublisherDomain(publisher: string): string | undefined {
+  return PUBLISHER_DOMAINS[publisher];
+}
+
 export const DEFAULT_MODEL_ID = 'nvidia/nemotron-3.5-lightning-30b-a3b';
 
 /**
- * Curated catalog of models live-verified on NVIDIA NIM hosted `/v1/models`.
- * Every publisher attribution reflects the actual model creator; context lengths
- * are included only where verified against NVIDIA NIM `/v1/models` or model docs.
+ * Curated Brahmāstra model catalog verified against active NVIDIA NIM endpoints.
+ * Retired, EOL, and unlisted endpoints are excluded.
  */
 export const MODEL_CATALOG: CatalogModel[] = [
+  // ── FAST TIER ──────────────────────────────────────────────────────────────
   {
     modelId: 'nvidia/nemotron-3.5-lightning-30b-a3b',
-    displayName: 'Nemotron 3.5 Lightning 30B',
+    displayName: 'Nemotron 3.5 Lightning',
     publisher: 'NVIDIA',
+    publisherDomain: PUBLISHER_DOMAINS.NVIDIA,
     provider: 'NVIDIA NIM',
-    description: 'High-throughput hybrid Mamba-2 MoE model built for fast everyday assistance, code, and structured widgets.',
+    description: 'High-throughput hybrid Mamba-2 MoE language model built for fast everyday assistance, code, and structured widgets.',
     capabilityLabels: ['Fast', 'Reasoning', 'Tool Calling', 'Long Context'],
     inputModalities: ['text'],
     contextLength: 1_000_000,
@@ -63,9 +83,10 @@ export const MODEL_CATALOG: CatalogModel[] = [
     modelId: 'nvidia/nemotron-3.5-bolt-e4b',
     displayName: 'Nemotron 3.5 Bolt E4B',
     publisher: 'NVIDIA',
+    publisherDomain: PUBLISHER_DOMAINS.NVIDIA,
     provider: 'NVIDIA NIM',
-    description: 'Ultra-lightweight conversational model optimized for instant replies and concise tool tasks.',
-    capabilityLabels: ['Fast', 'Tool Calling'],
+    description: 'Compact reasoning and tool-calling model optimized for instant replies and lightweight task steps.',
+    capabilityLabels: ['Fast', 'Reasoning', 'Tool Calling'],
     inputModalities: ['text'],
     reasoningSupport: true,
     toolCallingSupport: true,
@@ -79,10 +100,11 @@ export const MODEL_CATALOG: CatalogModel[] = [
   },
   {
     modelId: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
-    displayName: 'Nemotron 3 Nano Omni Reasoning',
+    displayName: 'Nemotron 3 Nano Omni 30B',
     publisher: 'NVIDIA',
+    publisherDomain: PUBLISHER_DOMAINS.NVIDIA,
     provider: 'NVIDIA NIM',
-    description: 'Compact multimodal reasoning model tuned for brisk step-by-step problem solving.',
+    description: 'Compact multimodal reasoning model tuned for brisk visual and text problem solving.',
     capabilityLabels: ['Fast', 'Multimodal', 'Reasoning'],
     inputModalities: ['text', 'image'],
     reasoningSupport: true,
@@ -99,6 +121,7 @@ export const MODEL_CATALOG: CatalogModel[] = [
     modelId: 'thinkingmachines/inkling-2-mini',
     displayName: 'Inkling 2 Mini',
     publisher: 'Thinking Machines',
+    publisherDomain: PUBLISHER_DOMAINS['Thinking Machines'],
     provider: 'NVIDIA NIM',
     description: 'Compact, low-latency model by Thinking Machines built for fast everyday queries, drafting, and concise responses.',
     capabilityLabels: ['Fast', 'Compact'],
@@ -113,10 +136,13 @@ export const MODEL_CATALOG: CatalogModel[] = [
       max_tokens: 4096,
     },
   },
+
+  // ── BALANCED TIER ──────────────────────────────────────────────────────────
   {
     modelId: 'z-ai/glm-5.3-flash',
     displayName: 'GLM 5.3 Flash',
     publisher: 'Z.ai',
+    publisherDomain: PUBLISHER_DOMAINS['Z.ai'],
     provider: 'NVIDIA NIM',
     description: 'Hybrid-attention multimodal model by Z.ai built for responsive reasoning and structured tool execution.',
     capabilityLabels: ['Multimodal', 'Reasoning', 'Tool Calling'],
@@ -136,6 +162,7 @@ export const MODEL_CATALOG: CatalogModel[] = [
     modelId: 'minimaxai/minimax-m3.1-flash',
     displayName: 'MiniMax M3.1 Flash',
     publisher: 'MiniMax',
+    publisherDomain: PUBLISHER_DOMAINS.MiniMax,
     provider: 'NVIDIA NIM',
     description: 'Multimodal MoE model by MiniMax tuned for rapid coding, reasoning, and interactive workflows.',
     capabilityLabels: ['Multimodal', 'Reasoning', 'Tool Calling', 'Long Context'],
@@ -154,9 +181,32 @@ export const MODEL_CATALOG: CatalogModel[] = [
     },
   },
   {
+    modelId: 'qwen/qwen4-35b-a3b',
+    displayName: 'Qwen 4 35B A3B',
+    publisher: 'Alibaba',
+    publisherDomain: PUBLISHER_DOMAINS.Alibaba,
+    provider: 'NVIDIA NIM',
+    description: 'Efficiency-focused multimodal sparse MoE model from Alibaba Qwen pairing deep reasoning, vision, and tool calling.',
+    capabilityLabels: ['Balanced', 'Multimodal', 'Reasoning', 'Tool Calling', 'Long Context'],
+    inputModalities: ['text', 'image'],
+    contextLength: 1_048_576,
+    contextLabel: '1M ctx',
+    reasoningSupport: true,
+    toolCallingSupport: true,
+    streamingSupport: true,
+    availabilityStatus: 'verified_catalog',
+    tier: 'balanced',
+    defaultParams: {
+      temperature: 0.55,
+      max_tokens: 4096,
+      top_p: 0.95,
+    },
+  },
+  {
     modelId: 'poolside/laguna-xs-2.1',
     displayName: 'Laguna XS 2.1',
     publisher: 'Poolside',
+    publisherDomain: PUBLISHER_DOMAINS.Poolside,
     provider: 'NVIDIA NIM',
     description: 'Focused software engineering and code synthesis model developed by Poolside.',
     capabilityLabels: ['Coding', 'Balanced'],
@@ -171,10 +221,13 @@ export const MODEL_CATALOG: CatalogModel[] = [
       max_tokens: 4096,
     },
   },
+
+  // ── ADVANCED TIER ──────────────────────────────────────────────────────────
   {
     modelId: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
     displayName: 'Nemotron 3.5 Super VL 120B',
     publisher: 'NVIDIA',
+    publisherDomain: PUBLISHER_DOMAINS.NVIDIA,
     provider: 'NVIDIA NIM',
     description: 'Multimodal vision-language MoE reasoning model for complex analysis, coding, and visual workflows.',
     capabilityLabels: ['Multimodal', 'Reasoning', 'Tool Calling', 'Long Context'],
@@ -196,11 +249,34 @@ export const MODEL_CATALOG: CatalogModel[] = [
     modelId: 'nvidia/nemotron-3-ultra-550b-a55b',
     displayName: 'Nemotron 3 Ultra 550B',
     publisher: 'NVIDIA',
+    publisherDomain: PUBLISHER_DOMAINS.NVIDIA,
     provider: 'NVIDIA NIM',
-    description: 'Frontier-scale reasoning and agentic orchestration model for deep multi-step synthesis.',
+    description: 'Large-scale frontier reasoning and agentic orchestration model for deep multi-step synthesis.',
     capabilityLabels: ['Reasoning', 'Tool Calling', 'Long Context'],
     inputModalities: ['text'],
     contextLength: 1_000_000,
+    contextLabel: '1M ctx',
+    reasoningSupport: true,
+    toolCallingSupport: true,
+    streamingSupport: true,
+    availabilityStatus: 'verified_catalog',
+    tier: 'advanced',
+    defaultParams: {
+      temperature: 0.6,
+      max_tokens: 8192,
+      top_p: 0.95,
+    },
+  },
+  {
+    modelId: 'moonshotai/kimi-k3.1-pro',
+    displayName: 'Kimi K3.1 Pro',
+    publisher: 'Moonshot AI',
+    publisherDomain: PUBLISHER_DOMAINS['Moonshot AI'],
+    provider: 'NVIDIA NIM',
+    description: 'Frontier multimodal reasoning model by Moonshot AI tailored for deep document research and agentic coding.',
+    capabilityLabels: ['Multimodal', 'Reasoning', 'Tool Calling', 'Long Context'],
+    inputModalities: ['text', 'image'],
+    contextLength: 1_048_576,
     contextLabel: '1M ctx',
     reasoningSupport: true,
     toolCallingSupport: true,

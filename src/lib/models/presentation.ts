@@ -1,4 +1,4 @@
-import type { CatalogModel, ModelTier } from './catalog.ts';
+import { CatalogModel, getPublisherDomain, ModelTier } from './catalog.ts';
 import type { ModelHealthStatus, ModelStatus } from '../../types/chat.ts';
 
 export interface TierPresentation {
@@ -28,6 +28,7 @@ export interface ModelPopoverSpecData {
   modelId: string;
   displayName: string;
   publisher: string;
+  publisherDomain?: string;
   provider: string;
   description: string;
   tier: TierPresentation;
@@ -256,6 +257,7 @@ export function buildModelPopoverData(
     modelId: catalog.modelId,
     displayName: catalog.displayName,
     publisher: catalog.publisher,
+    publisherDomain: catalog.publisherDomain || getPublisherDomain(catalog.publisher),
     provider: catalog.provider,
     description: catalog.description,
     tier: getModelTierStyle(catalog.tier),

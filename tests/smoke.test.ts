@@ -58,8 +58,9 @@ describe('Search Utility & Web Grounding Tests', () => {
 });
 
 describe('Model Registry Integrity & Catalog Tests', () => {
-  it('validates registry matches curated 9-model live-verified MODEL_CATALOG with accurate publishers', () => {
-    assert.strictEqual(TARGET_MODELS.length, 9, 'TARGET_MODELS must contain the 9 live-verified models');
+  it('validates registry matches active 11-model NVIDIA NIM MODEL_CATALOG with retired models removed', async () => {
+    const { PUBLISHER_DOMAINS, getPublisherDomain } = await import('../src/lib/models/catalog.ts');
+    assert.strictEqual(TARGET_MODELS.length, 11, 'TARGET_MODELS must contain the 11 active NVIDIA NIM models');
     assert.strictEqual(MODEL_CATALOG.length, TARGET_MODELS.length);
     assert.strictEqual(DEFAULT_MODEL_ID, 'nvidia/nemotron-3.5-lightning-30b-a3b');
 
@@ -71,11 +72,41 @@ describe('Model Registry Integrity & Catalog Tests', () => {
       assert.ok(ids.includes(chatModelId), `Chat model ${chatModelId} must be in TARGET_MODELS`);
     }
 
-    // Verify accurate publisher attribution across the 9 live-verified models
+    // Verify accurate publisher attribution & official domains across the active catalog
     const publishers = getModelPublishers();
-    for (const expectedPub of ['NVIDIA', 'Thinking Machines', 'Z.ai', 'MiniMax', 'Poolside']) {
+    for (const expectedPub of [
+      'NVIDIA',
+      'Thinking Machines',
+      'Z.ai',
+      'MiniMax',
+      'Alibaba',
+      'Poolside',
+      'Moonshot AI',
+    ]) {
       assert.ok(publishers.includes(expectedPub), `Expected publisher ${expectedPub} in catalog`);
+      assert.ok(PUBLISHER_DOMAINS[expectedPub], `Expected official domain for ${expectedPub}`);
+      assert.strictEqual(getPublisherDomain(expectedPub), PUBLISHER_DOMAINS[expectedPub]);
     }
+
+    for (const expectedDisplayName of [
+      'Nemotron 3.5 Lightning',
+      'Nemotron 3.5 Bolt E4B',
+      'Nemotron 3 Nano Omni 30B',
+      'Inkling 2 Mini',
+      'GLM 5.3 Flash',
+      'MiniMax M3.1 Flash',
+      'Qwen 4 35B A3B',
+      'Laguna XS 2.1',
+      'Nemotron 3.5 Super VL 120B',
+      'Nemotron 3 Ultra 550B',
+      'Kimi K3.1 Pro',
+    ]) {
+      assert.ok(
+        MODEL_CATALOG.some(m => m.displayName === expectedDisplayName),
+        `Expected model displayName ${expectedDisplayName} in catalog`
+      );
+    }
+
     const zaiModel = MODEL_CATALOG.find(m => m.modelId === 'z-ai/glm-5.3-flash');
     assert.strictEqual(zaiModel?.publisher, 'Z.ai');
     assert.ok(zaiModel?.aliases?.includes('z-ai/glm-5-3-flash'));
@@ -85,25 +116,32 @@ describe('Model Registry Integrity & Catalog Tests', () => {
     assert.strictEqual(inklingModel?.publisher, 'Thinking Machines');
     assert.strictEqual(inklingModel?.tier, 'fast');
 
-    // Verify removed, retired, or unavailable IDs are absent from catalog
-    const purgedModels = [
+    // Verify retired, EOL, or unlisted IDs are removed from catalog
+    const retiredOrUnlistedModels = [
       'meta/llama-3.3-70b-instruct',
       'deepseek-ai/deepseek-v4.1-flash',
       'deepseek-ai/deepseek-v4-flash',
+      'deepseek-ai/deepseek-v4-pro',
       'minimaxai/minimax-m2.7',
       'qwen/qwen3-next-80b-a3b-instruct',
-      'openai/gpt-oss-120b',
       'qwen/qwen3-next-80b-a3b-thinking',
-      'moonshotai/kimi-k3.1-pro',
+      'qwen/qwen3.8-27b',
+      'qwen/qwen3.5-122b-a10b',
+      'openai/gpt-oss-120b',
+      'openai/gpt-oss-20b',
       'mistralai/mistral-large-4-1t-a52b',
+      'mistralai/mistral-small-4',
+      'mistralai/codestral-2501',
+      'bigcode/starcoder2-7b',
+      'nvidia/nemotron-3.5-content-safety',
       'google/gemma-3-12b-it',
       'google/gemma-3-4b-it',
       'z-ai/glm5.2',
+      'z-ai/glm-5.3',
       'nvidia/nemotron-3-embed-1b',
-      'openai/gpt-oss-20b',
     ];
-    for (const purged of purgedModels) {
-      assert.strictEqual(ids.includes(purged), false, `Removed/unverified model ${purged} must not be in TARGET_MODELS`);
+    for (const retiredId of retiredOrUnlistedModels) {
+      assert.strictEqual(ids.includes(retiredId), false, `Retired/unlisted model ${retiredId} must not be in TARGET_MODELS`);
     }
   });
 
@@ -111,6 +149,8 @@ describe('Model Registry Integrity & Catalog Tests', () => {
     assert.strictEqual(resolveModelEndpoint(DEFAULT_MODEL_ID), 'nvidia/nemotron-3.5-lightning-30b-a3b');
     assert.strictEqual(resolveModelEndpoint('thinkingmachines/inkling-2-mini'), 'thinkingmachines/inkling-2-mini');
     assert.strictEqual(resolveModelEndpoint('z-ai/glm-5-3-flash'), 'z-ai/glm-5.3-flash');
+    assert.strictEqual(resolveModelEndpoint('moonshotai/kimi-k3.1-pro'), 'moonshotai/kimi-k3.1-pro');
+    assert.strictEqual(resolveModelEndpoint('qwen/qwen4-35b-a3b'), 'qwen/qwen4-35b-a3b');
 
     const low = getEffectiveRequestParams(DEFAULT_MODEL_ID, 'low');
     const max = getEffectiveRequestParams(DEFAULT_MODEL_ID, 'max');
@@ -856,8 +896,13 @@ describe('Milestone L2 — Assistant Capability Router, Tools, Files, Context & 
     assert.strictEqual(isSupportedModelId('thinkingmachines/inkling-2-mini'), true);
     assert.strictEqual(isSupportedModelId('z-ai/glm-5.3-flash'), true);
     assert.strictEqual(isSupportedModelId('z-ai/glm-5-3-flash'), true);
+    assert.strictEqual(isSupportedModelId('moonshotai/kimi-k3.1-pro'), true);
+    assert.strictEqual(isSupportedModelId('qwen/qwen4-35b-a3b'), true);
+    assert.strictEqual(isSupportedModelId('deepseek-ai/deepseek-v4-pro'), false);
+    assert.strictEqual(isSupportedModelId('openai/gpt-oss-120b'), false);
+    assert.strictEqual(isSupportedModelId('mistralai/codestral-2501'), false);
+    assert.strictEqual(isSupportedModelId('nvidia/nemotron-3.5-content-safety'), false);
     assert.strictEqual(isSupportedModelId('deepseek-ai/deepseek-v4.1-flash'), false);
-    assert.strictEqual(isSupportedModelId('moonshotai/kimi-k3.1-pro'), false);
     assert.strictEqual(isSupportedModelId('meta/llama-3.3-70b-instruct'), false);
     assert.strictEqual(isSupportedModelId('evil/unknown-model'), false);
 
@@ -1606,9 +1651,35 @@ describe('Complete Chat Experience Redesign & Effort Slider', () => {
     assert.strictEqual(indexToEffortLevel(2), 'high');
     assert.strictEqual(indexToEffortLevel(3), 'max');
     assert.strictEqual(indexToEffortLevel(99), 'max');
+
+    const { EFFORT_OPTIONS } = await import('../src/types/chat.ts');
+    const midOption = EFFORT_OPTIONS.find(o => o.level === 'mid');
+    assert.strictEqual(midOption?.label, 'Medium');
   });
 
-  it('defines light and dark color tokens, zero clutter entry points, and conversational tool directives', async () => {
+  it('builds configurable favicon URLs and manages runtime domain cache states', async () => {
+    const {
+      buildFaviconUrl,
+      DEFAULT_FAVICON_URL_TEMPLATE,
+      getCachedFaviconState,
+      clearFaviconStateCache,
+    } = await import('../src/components/PublisherFavicon.tsx');
+
+    clearFaviconStateCache();
+    assert.ok(DEFAULT_FAVICON_URL_TEMPLATE.includes('google.com/s2/favicons'));
+    assert.strictEqual(
+      buildFaviconUrl('deepseek.com', 16),
+      'https://www.google.com/s2/favicons?domain=deepseek.com&sz=32'
+    );
+    assert.strictEqual(
+      buildFaviconUrl('qwen.ai', 18, 'https://icons.example/{domain}/{size}'),
+      'https://icons.example/qwen.ai/64'
+    );
+    assert.strictEqual(buildFaviconUrl('', 16), '');
+    assert.strictEqual(getCachedFaviconState('deepseek.com'), undefined);
+  });
+
+  it('defines light and dark color tokens, redesigned ModelSelector, integrated details panel, and zero clutter entry points', async () => {
     const fs = await import('node:fs/promises');
     const css = await fs.readFile('src/index.css', 'utf-8');
     const sidebar = await fs.readFile('src/components/Sidebar.tsx', 'utf-8');
@@ -1618,6 +1689,7 @@ describe('Complete Chat Experience Redesign & Effort Slider', () => {
     const messageItem = await fs.readFile('src/components/MessageItem.tsx', 'utf-8');
     const effortSlider = await fs.readFile('src/components/EffortSlider.tsx', 'utf-8');
     const modelSelector = await fs.readFile('src/components/ModelSelector.tsx', 'utf-8');
+    const modelDetails = await fs.readFile('src/components/ModelInfoPopover.tsx', 'utf-8');
     const { compileSkillsSystemPrompt } = await import('../src/skills/index.ts');
 
     // Design tokens (Dark + Light + Warm Gold)
@@ -1625,16 +1697,39 @@ describe('Complete Chat Experience Redesign & Effort Slider', () => {
       assert.ok(css.includes(token), `index.css must include palette token ${token}`);
     }
 
-    // EffortSlider accessibility & segmented stops
+    // EffortSlider accessibility, design tokens & tap targets
     assert.ok(effortSlider.includes('role="slider"'));
     assert.ok(effortSlider.includes('aria-valuemin={0}'));
     assert.ok(effortSlider.includes('aria-valuemax={maxIndex}'));
-    assert.ok(effortSlider.includes('#F5B82E'));
+    assert.ok(effortSlider.includes('var(--accent-gold)'));
+    assert.ok(effortSlider.includes('min-h-[36px]'));
 
-    // ModelSelector integrates EffortSlider while preserving diagnostics & popover
+    // Redesigned ModelSelector: zero hover timers, semantic listbox/group/option, keyboard & mobile sheet
     assert.ok(modelSelector.includes('<EffortSlider'));
     assert.ok(modelSelector.includes('ModelInfoPopover'));
-    assert.ok(modelSelector.includes('Test All'));
+    assert.ok(modelSelector.includes('PublisherFavicon'));
+    assert.ok(modelSelector.includes('Re-test'));
+    assert.ok(modelSelector.includes('role="listbox"'));
+    assert.ok(modelSelector.includes('role="group"'));
+    assert.ok(modelSelector.includes('role="option"'));
+    assert.ok(modelSelector.includes('aria-activedescendant'));
+    assert.ok(modelSelector.includes('ArrowDown'));
+    assert.ok(modelSelector.includes('ArrowUp'));
+    assert.ok(modelSelector.includes('Reset filters'));
+    assert.ok(modelSelector.includes('Done'));
+    assert.ok(modelSelector.includes('min-[680px]:w-[720px]'));
+    assert.ok(modelSelector.includes("item.health?.status !== 'retired'"));
+    assert.strictEqual(modelSelector.includes('hoverOpenTimerRef'), false);
+    assert.strictEqual(modelSelector.includes('hoverCloseTimerRef'), false);
+    assert.strictEqual(modelSelector.includes('publisherFilter'), false);
+
+    // Integrated ModelDetailsPanel / ModelInfoPopover without portals or hover anchor rects
+    assert.ok(modelDetails.includes('PublisherFavicon'));
+    assert.ok(modelDetails.includes('Probe model'));
+    assert.ok(modelDetails.includes('Use this model'));
+    assert.ok(modelDetails.includes("'Yes' : 'No'"));
+    assert.strictEqual(modelDetails.includes('createPortal'), false);
+    assert.strictEqual(modelDetails.includes('anchorRect'), false);
 
     // Sidebar ~250px, history buckets, zero Tool Builder entry
     assert.ok(sidebar.includes('md:w-[250px]'));
@@ -3519,6 +3614,713 @@ describe('Milestone 3.2 — Universal Tool Engine, Sandbox & Unified Orchestrati
     }
   });
 });
+
+describe('Milestone 3.3 — Task Planner & Autonomous Execution Engine', () => {
+  it('1. Simple requests bypass task planning while genuine multi-step goals trigger planning', async () => {
+    const { shouldCreateTaskPlan } = await import('../src/server/taskPlanner.ts');
+
+    // Simple questions should NOT spawn unnecessary task steps
+    assert.strictEqual(shouldCreateTaskPlan({ message: 'Hi' }).usePlanner, false);
+    assert.strictEqual(shouldCreateTaskPlan({ message: 'What is 2 + 2?' }).usePlanner, false);
+    assert.strictEqual(shouldCreateTaskPlan({ message: 'Explain how photosynthesis works?' }).usePlanner, false);
+    assert.strictEqual(shouldCreateTaskPlan({ message: 'What is recursion in Python' }).usePlanner, false);
+
+    // Multi-step workflows should trigger automatic planning
+    assert.strictEqual(
+      shouldCreateTaskPlan({
+        message: 'Research Node.js and Python benchmarks online, verify calculations in Python, and create a markdown report',
+        webSearchEnabled: true,
+      }).usePlanner,
+      true
+    );
+
+    assert.strictEqual(
+      shouldCreateTaskPlan({
+        message: 'Compare these two CSV files and then export a clean JSON summary file',
+        activeFiles: [
+          {
+            id: 'f1',
+            name: 'a.csv',
+            extension: '.csv',
+            mimeType: 'text/csv',
+            sizeBytes: 12,
+            sizeLabel: '12 B',
+            content: 'x\n1',
+            lineCount: 2,
+          },
+          {
+            id: 'f2',
+            name: 'b.csv',
+            extension: '.csv',
+            mimeType: 'text/csv',
+            sizeBytes: 12,
+            sizeLabel: '12 B',
+            content: 'x\n2',
+            lineCount: 2,
+          },
+        ],
+      }).usePlanner,
+      true
+    );
+  });
+
+  it('2. Creates validated DAG plans using strictly the 3 agreed tools and normalizes dependency cycles', async () => {
+    const { createTaskExecutionPlan, validateTaskPlanDag } = await import('../src/server/taskPlanner.ts');
+    const { isAllowedTaskTool } = await import('../src/lib/tasks/types.ts');
+
+    const plan = await createTaskExecutionPlan({
+      userId: 'u_plan',
+      message: 'Compare React 19 and Vue 3.5 online, run Python verification script, and create a markdown report',
+      effort: 'mid',
+      model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+      webSearchEnabled: true,
+      useModelPlanner: false,
+    });
+
+    assert.ok(plan);
+    assert.ok(plan!.steps.length >= 3);
+    assert.ok(plan!.steps.every(s => isAllowedTaskTool(s.tool)));
+    assert.strictEqual(plan!.status, 'planned');
+
+    // Parallel compare steps have empty dependsOn; downstream steps depend on them
+    const webSteps = plan!.steps.filter(s => s.tool === 'web');
+    assert.strictEqual(webSteps.length, 2);
+    assert.deepStrictEqual(webSteps[0].dependsOn, []);
+    assert.deepStrictEqual(webSteps[1].dependsOn, []);
+
+    const codeStep = plan!.steps.find(s => s.tool === 'code_executor');
+    assert.ok(codeStep);
+    assert.ok(codeStep!.dependsOn.includes(webSteps[0].id));
+    assert.ok(codeStep!.dependsOn.includes(webSteps[1].id));
+
+    // Cycle detection strips invalid cyclic dependency cleanly
+    const dagCheck = validateTaskPlanDag([
+      {
+        id: 'step_1',
+        title: 'First',
+        description: 'First',
+        tool: 'web',
+        arguments: { action: 'search', query: 'a' },
+        dependsOn: ['step_2'],
+        status: 'planned',
+        retryCount: 0,
+        maxRetries: 1,
+      },
+      {
+        id: 'step_2',
+        title: 'Second',
+        description: 'Second',
+        tool: 'code_executor',
+        arguments: { language: 'javascript', code: 'console.log(1)' },
+        dependsOn: ['step_1'],
+        status: 'planned',
+        retryCount: 0,
+        maxRetries: 1,
+      },
+      {
+        id: 'step_bad_tool',
+        title: 'Disallowed',
+        description: 'Should be rejected',
+        tool: 'shell_exec' as any,
+        arguments: {},
+        dependsOn: [],
+        status: 'planned',
+        retryCount: 0,
+        maxRetries: 1,
+      },
+    ]);
+
+    assert.strictEqual(dagCheck.steps.some(s => (s.tool as string) === 'shell_exec'), false);
+    assert.deepStrictEqual(dagCheck.steps[0].dependsOn, []);
+    assert.deepStrictEqual(dagCheck.steps[1].dependsOn, ['step_1']);
+  });
+
+  it('3 & 4. Runs independent steps in parallel and dependent steps strictly sequentially', async () => {
+    const { executeTaskPlan } = await import('../src/server/taskExecutor.ts');
+    const timelineLog: Array<{ id: string; phase: 'start' | 'end'; time: number }> = [];
+
+    const taskPlan = {
+      taskId: 'task_dag_order',
+      userId: 'u_test',
+      originalRequest: 'Parallel search then sequential calculation',
+      goal: 'Verify DAG scheduling',
+      status: 'planned' as const,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      lastCheckpointAt: new Date().toISOString(),
+      steps: [
+        {
+          id: 'p1',
+          title: 'Parallel A',
+          description: 'Independent A',
+          tool: 'web' as const,
+          arguments: { action: 'search', query: 'alpha' },
+          dependsOn: [],
+          status: 'planned' as const,
+          retryCount: 0,
+          maxRetries: 1,
+        },
+        {
+          id: 'p2',
+          title: 'Parallel B',
+          description: 'Independent B',
+          tool: 'web' as const,
+          arguments: { action: 'search', query: 'beta' },
+          dependsOn: [],
+          status: 'planned' as const,
+          retryCount: 0,
+          maxRetries: 1,
+        },
+        {
+          id: 'seq3',
+          title: 'Dependent C',
+          description: 'Runs only after A and B finish',
+          tool: 'code_executor' as const,
+          arguments: { language: 'javascript', code: 'console.log("C")' },
+          dependsOn: ['p1', 'p2'],
+          status: 'planned' as const,
+          retryCount: 0,
+          maxRetries: 1,
+        },
+      ],
+    };
+
+    const result = await executeTaskPlan({
+      taskPlan,
+      model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+      modelName: 'Nemotron',
+      systemPrompt: 'Test',
+      webSearchEnabled: true,
+      maxConcurrency: 2,
+      skipFinalLlmSynthesis: true,
+      toolRunner: async req => {
+        const stepId = req.callId.split('_try_')[0];
+        timelineLog.push({ id: stepId, phase: 'start', time: Date.now() });
+        await new Promise(r => setTimeout(r, stepId === 'seq3' ? 15 : 40));
+        timelineLog.push({ id: stepId, phase: 'end', time: Date.now() });
+        return {
+          callId: req.callId,
+          name: req.name,
+          ok: true,
+          status: 'completed',
+          summary: `${stepId} done`,
+          durationMs: 20,
+          attempts: 1,
+          permission: { allowed: true, level: 'read_only', reason: 'Allowed for test' },
+          result: req.name === 'web'
+            ? { action: 'search', sources: [{ title: stepId, url: `https://example.org/${stepId}`, snippet: `data_${stepId}` }] }
+            : { stdout: 'C_OK' },
+        };
+      },
+      callbacks: {
+        onTaskUpdate: () => {},
+        onActivity: () => {},
+        onSearchStatus: () => {},
+        onSearchResults: () => {},
+        onChunk: () => {},
+      },
+    });
+
+    assert.strictEqual(result.ok, true);
+    assert.strictEqual(result.taskPlan.status, 'completed');
+
+    const p1Start = timelineLog.find(e => e.id === 'p1' && e.phase === 'start')!.time;
+    const p1End = timelineLog.find(e => e.id === 'p1' && e.phase === 'end')!.time;
+    const p2Start = timelineLog.find(e => e.id === 'p2' && e.phase === 'start')!.time;
+    const p2End = timelineLog.find(e => e.id === 'p2' && e.phase === 'end')!.time;
+    const seq3Start = timelineLog.find(e => e.id === 'seq3' && e.phase === 'start')!.time;
+
+    // Parallel overlap: p2 started before p1 ended (and p1 before p2 ended)
+    assert.ok(p2Start < p1End && p1Start < p2End, 'Independent steps p1 and p2 must overlap in parallel');
+    // Sequential prerequisite: seq3 started strictly at or after both prerequisites ended
+    assert.ok(seq3Start >= Math.max(p1End, p2End), 'Dependent step seq3 must wait until prerequisites complete');
+  });
+
+  it('5. Passes prerequisite step outputs downstream into code_executor & file artifact creation', async () => {
+    const { executeTaskPlan } = await import('../src/server/taskExecutor.ts');
+
+    const taskPlan = {
+      taskId: 'task_output_passing',
+      userId: 'u_test',
+      originalRequest: 'Read numbers, sum them in JS sandbox, and create output file',
+      goal: 'Propagate outputs accurately',
+      status: 'planned' as const,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      lastCheckpointAt: new Date().toISOString(),
+      steps: [
+        {
+          id: 'step_read',
+          title: 'Read dataset',
+          description: 'Read numbers.csv',
+          tool: 'file' as const,
+          arguments: { operation: 'read', filename: 'numbers.csv' },
+          dependsOn: [],
+          status: 'planned' as const,
+          retryCount: 0,
+          maxRetries: 1,
+        },
+        {
+          id: 'step_compute',
+          title: 'Compute sum in JS',
+          description: 'Uses STEP_OUTPUTS["step_read"]',
+          tool: 'code_executor' as const,
+          arguments: {
+            language: 'javascript',
+            code: 'const lines = String(STEP_OUTPUTS["step_read"]).match(/\\d+/g).map(Number); const total = lines.reduce((a,b)=>a+b,0); console.log("SUM=" + total);',
+          },
+          dependsOn: ['step_read'],
+          status: 'planned' as const,
+          retryCount: 0,
+          maxRetries: 1,
+        },
+        {
+          id: 'step_export',
+          title: 'Create summary report',
+          description: 'Interpolates {{step_compute.output}}',
+          tool: 'file' as const,
+          arguments: {
+            operation: 'create',
+            output_filename: 'result.md',
+            output_content: 'Computed result:\n{{step_compute.output}}',
+          },
+          dependsOn: ['step_compute'],
+          status: 'planned' as const,
+          retryCount: 0,
+          maxRetries: 1,
+        },
+      ],
+    };
+
+    const result = await executeTaskPlan({
+      taskPlan,
+      model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+      modelName: 'Nemotron',
+      systemPrompt: 'Test',
+      webSearchEnabled: false,
+      skipFinalLlmSynthesis: true,
+      activeFiles: [
+        {
+          id: 'num1',
+          name: 'numbers.csv',
+          extension: '.csv',
+          mimeType: 'text/csv',
+          sizeBytes: 12,
+          sizeLabel: '12 B',
+          content: 'val\n15\n25\n60',
+          lineCount: 4,
+        },
+      ],
+      callbacks: {
+        onTaskUpdate: () => {},
+        onActivity: () => {},
+        onSearchStatus: () => {},
+        onSearchResults: () => {},
+        onChunk: () => {},
+      },
+    });
+
+    assert.strictEqual(result.ok, true);
+    assert.strictEqual(result.taskPlan.status, 'completed');
+    assert.strictEqual(result.artifacts.length, 1);
+    assert.ok(result.artifacts[0].content.includes('SUM=100'));
+  });
+
+  it('6, 7 & 8. Recovers transient/fixable errors cleanly, blocks permanent errors without blind retry, and isolates independent branches', async () => {
+    const { executeTaskPlan } = await import('../src/server/taskExecutor.ts');
+
+    const observedStatuses: Array<{ stepId: string; status: string }> = [];
+    let attemptCounts: Record<string, number> = {};
+
+    const taskPlan = {
+      taskId: 'task_recovery_and_isolation',
+      userId: 'u_test',
+      originalRequest: 'Run recoverable branch, failing branch + blocked child, and healthy independent branch',
+      goal: 'Recovery and isolation check',
+      status: 'planned' as const,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      lastCheckpointAt: new Date().toISOString(),
+      steps: [
+        {
+          id: 'step_recover',
+          title: 'Recoverable Python syntax bug',
+          description: 'Fails once with SyntaxError, then recovers',
+          tool: 'code_executor' as const,
+          arguments: { language: 'python', code: 'print(1 +' },
+          dependsOn: [],
+          status: 'planned' as const,
+          retryCount: 0,
+          maxRetries: 1,
+        },
+        {
+          id: 'step_perm_fail',
+          title: 'Denied web step',
+          description: 'Permanent permission error',
+          tool: 'web' as const,
+          arguments: { action: 'search', query: 'restricted' },
+          dependsOn: [],
+          status: 'planned' as const,
+          retryCount: 0,
+          maxRetries: 2,
+        },
+        {
+          id: 'step_blocked_child',
+          title: 'Dependent summary step',
+          description: 'Must be marked blocked when step_perm_fail fails',
+          tool: 'file' as const,
+          arguments: { operation: 'create', output_filename: 'blocked.md', output_content: '{{step_perm_fail.output}}' },
+          dependsOn: ['step_perm_fail'],
+          status: 'planned' as const,
+          retryCount: 0,
+          maxRetries: 1,
+        },
+        {
+          id: 'step_independent_ok',
+          title: 'Independent JS computation',
+          description: 'Must finish completed despite unrelated branch failure',
+          tool: 'code_executor' as const,
+          arguments: { language: 'javascript', code: 'console.log("ISOLATED_OK")' },
+          dependsOn: [],
+          status: 'planned' as const,
+          retryCount: 0,
+          maxRetries: 1,
+        },
+      ],
+    };
+
+    const result = await executeTaskPlan({
+      taskPlan,
+      model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+      modelName: 'Nemotron',
+      systemPrompt: 'Test',
+      webSearchEnabled: false,
+      retryBackoffMs: 0,
+      skipFinalLlmSynthesis: true,
+      recoveryRepairFn: async step => {
+        if (step.id === 'step_recover') {
+          return { language: 'python', code: 'print(1 + 41)' };
+        }
+        return null;
+      },
+      toolRunner: async req => {
+        const stepId = req.callId.split('_try_')[0];
+        attemptCounts[stepId] = (attemptCounts[stepId] || 0) + 1;
+
+        if (stepId === 'step_recover') {
+          if (String((req.arguments as any)?.code).includes('print(1 + 41)')) {
+            return {
+              callId: req.callId,
+              name: req.name,
+              ok: true,
+              status: 'completed',
+              summary: 'Executed Python successfully',
+              durationMs: 12,
+              attempts: 1,
+              permission: { allowed: true, level: 'sandbox_compute', reason: 'Sandboxed compute allowed' },
+              result: { stdout: '42' },
+            };
+          }
+          return {
+            callId: req.callId,
+            name: req.name,
+            ok: false,
+            status: 'failed',
+            summary: 'Python syntax error',
+            error: 'SyntaxError: unexpected EOF while parsing',
+            durationMs: 10,
+            attempts: 1,
+            permission: { allowed: true, level: 'sandbox_compute', reason: 'Sandboxed compute allowed' },
+          };
+        }
+
+        if (stepId === 'step_perm_fail') {
+          return {
+            callId: req.callId,
+            name: req.name,
+            ok: false,
+            status: 'denied',
+            summary: 'Web search permission denied',
+            error: 'Web access is disabled for this conversation.',
+            durationMs: 1,
+            attempts: 1,
+            permission: { allowed: false, level: 'external_network', reason: 'Web access is disabled' },
+          };
+        }
+
+        return {
+          callId: req.callId,
+          name: req.name,
+          ok: true,
+          status: 'completed',
+          summary: 'Independent step completed',
+          durationMs: 8,
+          attempts: 1,
+          permission: { allowed: true, level: 'sandbox_compute', reason: 'Sandboxed compute allowed' },
+          result: { stdout: 'ISOLATED_OK' },
+        };
+      },
+      callbacks: {
+        onTaskUpdate: plan => {
+          for (const s of plan.steps) {
+            observedStatuses.push({ stepId: s.id, status: s.status });
+          }
+        },
+        onActivity: () => {},
+        onSearchStatus: () => {},
+        onSearchResults: () => {},
+        onChunk: () => {},
+      },
+    });
+
+    const stepRecover = result.taskPlan.steps.find(s => s.id === 'step_recover')!;
+    const stepPermFail = result.taskPlan.steps.find(s => s.id === 'step_perm_fail')!;
+    const stepBlocked = result.taskPlan.steps.find(s => s.id === 'step_blocked_child')!;
+    const stepIndependent = result.taskPlan.steps.find(s => s.id === 'step_independent_ok')!;
+
+    assert.strictEqual(stepRecover.status, 'completed');
+    assert.strictEqual(stepRecover.recoveryAttempted, true);
+    assert.strictEqual(stepRecover.retryCount, 1);
+    assert.ok(observedStatuses.some(o => o.stepId === 'step_recover' && o.status === 'recovering'));
+
+    // Permanent permission denial must NOT retry
+    assert.strictEqual(stepPermFail.status, 'failed');
+    assert.strictEqual(attemptCounts['step_perm_fail'], 1);
+    assert.strictEqual(stepPermFail.retryCount, 0);
+
+    // Dependent step is marked blocked without running; independent branch succeeds
+    assert.strictEqual(stepBlocked.status, 'blocked');
+    assert.ok(stepBlocked.blockedReason?.includes('Denied web step'));
+    assert.strictEqual(attemptCounts['step_blocked_child'] ?? 0, 0);
+    assert.strictEqual(stepIndependent.status, 'completed');
+
+    // Final output honestly explains unresolved failures
+    assert.ok(result.assistantText.includes('Unresolved Steps'));
+    assert.ok(result.assistantText.includes('Failed'));
+    assert.ok(result.assistantText.includes('Blocked'));
+  });
+
+  it('9. Prevents duplicate tool calls with identical idempotency keys', async () => {
+    const { executeTaskPlan } = await import('../src/server/taskExecutor.ts');
+    let actualToolRuns = 0;
+
+    const result = await executeTaskPlan({
+      taskPlan: {
+        taskId: 'task_idempotent',
+        userId: 'u_test',
+        originalRequest: 'Duplicate call guard check',
+        goal: 'Avoid duplicate calls',
+        status: 'planned',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        lastCheckpointAt: new Date().toISOString(),
+        steps: [
+          {
+            id: 's1',
+            title: 'First search',
+            description: 'First',
+            tool: 'web',
+            arguments: { action: 'search', query: 'duplicate query' },
+            dependsOn: [],
+            status: 'planned',
+            retryCount: 0,
+            maxRetries: 1,
+          },
+          {
+            id: 's2',
+            title: 'Identical dependent search',
+            description: 'Same tool & args after s1',
+            tool: 'web',
+            arguments: { action: 'search', query: 'duplicate query' },
+            dependsOn: ['s1'],
+            status: 'planned',
+            retryCount: 0,
+            maxRetries: 1,
+          },
+        ],
+      },
+      model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+      modelName: 'Nemotron',
+      systemPrompt: 'Test',
+      webSearchEnabled: true,
+      skipFinalLlmSynthesis: true,
+      toolRunner: async req => {
+        actualToolRuns++;
+        return {
+          callId: req.callId,
+          name: req.name,
+          ok: true,
+          status: 'completed',
+          summary: 'Found 3 results',
+          durationMs: 10,
+          attempts: 1,
+          permission: { allowed: true, level: 'read_only', reason: 'Allowed for test' },
+          result: { action: 'search', sources: [] },
+        };
+      },
+      callbacks: {
+        onTaskUpdate: () => {},
+        onActivity: () => {},
+        onSearchStatus: () => {},
+        onSearchResults: () => {},
+        onChunk: () => {},
+      },
+    });
+
+    assert.strictEqual(actualToolRuns, 1);
+    assert.strictEqual(result.taskPlan.steps.every(s => s.status === 'completed'), true);
+  });
+
+  it('10 & 11. Restores interrupted tasks cleanly after refresh and skips already-completed steps on resume', async () => {
+    const { findInterruptedTasks, saveLocalTasks } = await import('../src/lib/taskStorage.ts');
+    const { prepareTaskPlanForResume } = await import('../src/lib/tasks/types.ts');
+    const { executeTaskPlan } = await import('../src/server/taskExecutor.ts');
+
+    // Mock localStorage in Node test environment
+    const store = new Map<string, string>();
+    const prevStorage = (globalThis as any).localStorage;
+    (globalThis as any).localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, String(v)); },
+      removeItem: (k: string) => { store.delete(k); },
+    };
+
+    try {
+      const nowIso = new Date().toISOString();
+      saveLocalTasks('guest', [
+        {
+          taskId: 'task_refresh_1',
+          userId: 'guest',
+          conversationId: 'conv_1',
+          originalRequest: 'Multi-step report interrupted mid-flight',
+          goal: 'Resume cleanly',
+          status: 'running',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          lastCheckpointAt: nowIso,
+          steps: [
+            {
+              id: 's_done',
+              title: 'Completed step 1',
+              description: 'Already finished before refresh',
+              tool: 'web',
+              arguments: { action: 'search', query: 'saved data' },
+              dependsOn: [],
+              status: 'completed',
+              retryCount: 0,
+              maxRetries: 1,
+              completedAt: Date.now() - 5000,
+              outputSummary: 'Saved output from step 1',
+              outputText: 'Verified facts from step 1',
+            },
+            {
+              id: 's_interrupted',
+              title: 'Interrupted step 2',
+              description: 'Was running when browser refreshed',
+              tool: 'code_executor',
+              arguments: { language: 'javascript', code: 'console.log("RESUMED_STEP_2:" + STEP_OUTPUTS["s_done"])' },
+              dependsOn: ['s_done'],
+              status: 'running',
+              retryCount: 0,
+              maxRetries: 1,
+              startedAt: Date.now() - 2000,
+            },
+          ],
+        },
+      ]);
+
+      const interrupted = await findInterruptedTasks('guest');
+      assert.strictEqual(interrupted.length, 1);
+      const restored = prepareTaskPlanForResume(interrupted[0]);
+
+      // Must keep s_done completed and reset interrupted running step back to planned (NEVER mark incomplete completed)
+      assert.strictEqual(restored.steps[0].status, 'completed');
+      assert.strictEqual(restored.steps[1].status, 'planned');
+      assert.strictEqual(restored.resumedFromCheckpoint, true);
+
+      const executedStepIds: string[] = [];
+      const resumedExec = await executeTaskPlan({
+        taskPlan: restored,
+        model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+        modelName: 'Nemotron',
+        systemPrompt: 'Test',
+        webSearchEnabled: false,
+        skipFinalLlmSynthesis: true,
+        toolRunner: async req => {
+          const sid = req.callId.split('_try_')[0];
+          executedStepIds.push(sid);
+          return {
+            callId: req.callId,
+            name: req.name,
+            ok: true,
+            status: 'completed',
+            summary: 'Step 2 finished on resume',
+            durationMs: 10,
+            attempts: 1,
+            permission: { allowed: true, level: 'sandbox_compute', reason: 'Sandboxed compute allowed' },
+            result: { stdout: 'RESUMED_STEP_2_OK' },
+          };
+        },
+        callbacks: {
+          onTaskUpdate: () => {},
+          onActivity: () => {},
+          onSearchStatus: () => {},
+          onSearchResults: () => {},
+          onChunk: () => {},
+        },
+      });
+
+      assert.strictEqual(resumedExec.skippedCompletedStepsCount, 1);
+      assert.strictEqual(resumedExec.executedStepsCount, 1);
+      assert.deepStrictEqual(executedStepIds, ['s_interrupted']);
+      assert.strictEqual(resumedExec.taskPlan.status, 'completed');
+    } finally {
+      (globalThis as any).localStorage = prevStorage;
+    }
+  });
+
+  it('12. Integrates all task statuses in Show Work without a separate task workspace and enforces security rules', async () => {
+    const fs = await import('node:fs/promises');
+    const { formatTaskStatusLabel, sanitizeStepArgumentsForDisplay } = await import('../src/lib/tasks/types.ts');
+
+    // Exact status labels supported in Show Work
+    assert.strictEqual(formatTaskStatusLabel('planned'), 'Planned');
+    assert.strictEqual(formatTaskStatusLabel('running'), 'Running');
+    assert.strictEqual(formatTaskStatusLabel('completed'), 'Completed');
+    assert.strictEqual(formatTaskStatusLabel('recovering'), 'Recovering');
+    assert.strictEqual(formatTaskStatusLabel('failed'), 'Failed');
+    assert.strictEqual(formatTaskStatusLabel('blocked'), 'Blocked');
+
+    // Sensitive tokens stripped from Show Work display arguments
+    const safeDisplay = sanitizeStepArgumentsForDisplay('web', {
+      query: 'react',
+      apiKey: 'nvapi-secret-should-not-appear',
+      token: 'secret-token',
+    });
+    assert.strictEqual(safeDisplay.includes('nvapi-secret'), false);
+    assert.strictEqual(safeDisplay.includes('secret-token'), false);
+    assert.ok(safeDisplay.includes('react'));
+
+    // Show Work timeline renders TaskPlan natively inside chat without separate workspace routes
+    const showWorkCode = await fs.readFile('src/components/ShowWorkTimeline.tsx', 'utf-8');
+    assert.ok(showWorkCode.includes('Execution plan:'));
+    assert.ok(showWorkCode.includes('formatTaskStatusLabel'));
+    assert.ok(showWorkCode.includes('blockedReason'));
+    assert.ok(showWorkCode.includes('recoveryNote'));
+
+    // Security rules & backend resume endpoint checks
+    const rules = await fs.readFile('firestore.rules', 'utf-8');
+    assert.ok(rules.includes('match /tasks/{taskId}'));
+    assert.ok(rules.includes('isValidTask'));
+    assert.ok(rules.includes('isOwner(userId)'));
+
+    const serverCode = await fs.readFile('server.ts', 'utf-8');
+    assert.ok(serverCode.includes("'/api/tasks/resume'"));
+    assert.ok(serverCode.includes('requireFirebaseAuth'));
+    assert.ok(serverCode.includes('isAllowedTaskTool'));
+  });
+});
+
 
 
 

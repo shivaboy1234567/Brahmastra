@@ -9,6 +9,7 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase.ts';
 import { AttachedFilePayload, Conversation, ChatMessage, EffortLevel } from '../types/chat.ts';
+import { compactTaskPlanForPersistence } from './tasks/types.ts';
 
 const LOCAL_STORAGE_KEY_PREFIX = 'brahmastra_conversations_';
 
@@ -87,6 +88,7 @@ export async function fetchUserConversations(userId: string): Promise<Conversati
             usedWebSearch: typeof mData.usedWebSearch === 'boolean' ? mData.usedWebSearch : undefined,
             sources: mData.sources || [],
             activities: mData.activities || [],
+            ...(mData.taskPlan ? { taskPlan: mData.taskPlan } : {}),
             totalDurationMs: typeof mData.totalDurationMs === 'number' ? mData.totalDurationMs : undefined,
             thinkingDurationMs: typeof mData.thinkingDurationMs === 'number' ? mData.thinkingDurationMs : undefined,
           } as ChatMessage;
@@ -210,6 +212,9 @@ export async function persistConversation(userId: string, conversation: Conversa
       }
       if (typeof msg.thinkingDurationMs === 'number') {
         msgData.thinkingDurationMs = msg.thinkingDurationMs;
+      }
+      if (msg.taskPlan) {
+        msgData.taskPlan = compactTaskPlanForPersistence(msg.taskPlan);
       }
       await setDoc(doc(db, msgPath, msg.id), msgData);
     }
