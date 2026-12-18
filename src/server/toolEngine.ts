@@ -581,7 +581,7 @@ export class UniversalToolRegistry {
     return `AVAILABLE TOOLS (CUSTOM JSON CALLING PROTOCOL):
 ${toolSpecs.join('\n')}
 
-When you need to execute one or more tools before answering, output ONLY a \`\`\`tool_call JSON block (single object or \`tool_calls\` array) and wait for the tool results:
+When you need to execute one or more tools before answering, output ONLY a \`\`\`tool_call JSON block (single object or \`tool_calls\` array) without conversational filler or pre-tool narration, and wait for the tool results:
 \`\`\`tool_call
 {
   "call_id": "call_1",
@@ -600,6 +600,7 @@ For parallel independent tool calls:
 \`\`\`
 RULES:
 - Use exact tool names and valid JSON matching the schema above.
+- Keep planning and tool selection inside internal reasoning; send a user-facing message only after tool results arrive (or when asking a necessary clarifying question).
 - Never fabricate tool results. After receiving tool results, continue your final answer cleanly.`;
   }
 

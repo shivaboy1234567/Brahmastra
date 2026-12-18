@@ -597,7 +597,8 @@ SYNTHESIS RULES:
 2. NEVER output \`\`\`tool_call blocks; all steps have finished executing.
 3. If any step failed or was blocked, state what succeeded cleanly and honestly explain the unresolved failures or blocked dependencies without fabricating missing facts.
 4. Cite exact URLs from completed web results when referencing online sources.
-5. ${artifactBlocks ? 'Include any created downloadable ```file block below verbatim if helpful for download.' : 'Keep formatting crisp and clear.'}`;
+5. ${artifactBlocks ? 'Include any created downloadable ```file block below verbatim if helpful for download.' : 'Keep formatting crisp and clear.'}
+6. Keep any verification or synthesis deliberation inside internal reasoning; send only the polished final message to the user without narrating internal plan steps.`;
 
   const controller = new AbortController();
   const connTimer = setTimeout(() => controller.abort(new Error('Synthesis timeout')), CHAT_CONNECTION_TIMEOUT_MS);

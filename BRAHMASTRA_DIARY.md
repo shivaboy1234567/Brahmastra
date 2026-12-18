@@ -1,7 +1,7 @@
 # BRAHMĀSTRA — Project Architecture & Development Diary (`BRAHMASTRA_DIARY.md`)
 
 > **Permanent Project Memory & Engineering Reference**
-> **Last Updated:** 2026-12-15
+> **Last Updated:** 2026-12-16
 > **Status:** Active Reference — Verified directly against repository source files.
 
 ---
@@ -29,9 +29,9 @@ Whenever modifying, debugging, or extending Brahmāstra, follow this workflow st
 |---|---|
 | **Frontend UI** | React `19.0.1`, React DOM `19.0.1`, Tailwind CSS `4.3.3` (`@tailwindcss/vite`), `lucide-react`, `react-markdown`, `remark-gfm` |
 | **Build & Tooling** | Vite `8.3.0` (`@vitejs/plugin-react`), TypeScript `7.0.2`, `tsx` `4.21.0` |
-| **Backend Server** | Node.js, Express `4.21.2`, `dotenv` `17.2.3` |
+| **Backend Server** | Node.js, Express `4.21.2`, `dotenv` `17.2.3`, `@modelcontextprotocol/client` `2.5.0` |
 | **Auth & Database** | Firebase Client SDK `13.0.0` (Firebase Auth + Cloud Firestore named database) |
-| **Testing** | Node native test runner via `tsx --test tests/smoke.test.ts` |
+| **Testing** | Node native test runner via `tsx --test tests/smoke.test.ts tests/mcp.test.ts` |
 
 ### Scripts (`package.json`)
 
@@ -39,7 +39,7 @@ Whenever modifying, debugging, or extending Brahmāstra, follow this workflow st
 - `npm run build` → `vite build` (outputs static bundle to `dist/`)
 - `npm run start` → `tsx server.ts` (serves `dist/` when `NODE_ENV=production`)
 - `npm run lint` → `tsc --noEmit`
-- `npm test` → `tsx --test tests/smoke.test.ts`
+- `npm test` → `tsx --test tests/smoke.test.ts tests/mcp.test.ts`
 - `npm run clean` → `rm -rf dist server.js`
 
 ### Repository Map
@@ -89,7 +89,13 @@ Whenever modifying, debugging, or extending Brahmāstra, follow this workflow st
 │   │   ├── nvidiaWebLoop.ts         # Unified dual-protocol (native tool_calls + custom JSON ```tool_call) orchestration loop
 │   │   ├── fileExpert.ts            # Secure server-side PDF/DOCX/XLSX/PPTX parsers & ZIP-bomb guards
 │   │   ├── modelTester.ts           # 9-model NIM health cache, /v1/models sync, dry probe & diagnostics
-│   │   └── search.ts                # Search trigger heuristic & Tavily Web Search client
+│   │   ├── search.ts                # Search trigger heuristic & Tavily Web Search client
+│   │   └── mcp/                     # Isolated Milestone 3.4.1 MCP client foundation (remote Streamable HTTP)
+│   │       ├── index.ts             # Public barrel exports for MCP module
+│   │       ├── types.ts             # Transport, auth config, metadata, server capabilities & typed errors
+│   │       ├── endpointSecurity.ts  # HTTPS-only validation, SSRF/metadata/DNS-rebinding IP pinning & redirect guards
+│   │       ├── clientFactory.ts     # Config validation & StreamableHTTPClientTransport / Client builder
+│   │       └── connectionManager.ts # Per-user isolated client lifecycle, handshake, timeouts & cleanup
 │   ├── skills/
 │   │   ├── types.ts                 # SkillManifest & SkillDefinition interfaces
 │   │   ├── index.ts                 # Registry (ALL_SKILLS), getSkillsCatalog(), compileSkillsSystemPrompt()
@@ -117,7 +123,8 @@ Whenever modifying, debugging, or extending Brahmāstra, follow this workflow st
 │       ├── builder/                 # Preserved Visual Tool Builder modules
 │       └── widgets/                 # Shared WidgetShell + 13 modular interactive widget components
 └── tests/
-    └── smoke.test.ts                # Automated unit/integration/static tests across chat, models, widgets & File Expert
+    ├── smoke.test.ts                # Automated unit/integration/static tests across chat, models, widgets & File Expert
+    └── mcp.test.ts                  # Isolated mocked unit tests for MCP endpoint security, factory & connection manager
 ```
 
 ---
@@ -355,6 +362,18 @@ flowchart TB
   - `deleteUserConversation(userId, conversationId)`: deletes from `localStorage` and deletes only the parent conversation document (`messages` subcollection docs remain orphaned in Firestore).
 - **Sidebar (`src/components/Sidebar.tsx`):**
   - Time-grouped history (`Pinned`, `Today`, `Yesterday`, `Previous 7 days`, `Older`), title search filter, `Library` pinned filter tab, inline rename, pin/unpin, copy share link, delete, collapsible desktop rail (`brahmastra_sidebar_collapsed`), and bottom profile popover (theme, Show Work toggle, sign out).
+
+---
+
+### 3.10 MCP Client Foundation (Milestone 3.4.1)
+- **Files:** `src/server/mcp/types.ts`, `src/server/mcp/endpointSecurity.ts`, `src/server/mcp/clientFactory.ts`, `src/server/mcp/connectionManager.ts`, `src/server/mcp/index.ts`
+- **Architecture & Single Execution Engine Rule:**
+  - Uses `@modelcontextprotocol/client` (`^2.5.0`) with `StreamableHTTPClientTransport` for remote MCP servers (`'stdio'` is modeled in `McpTransportType` for future stages and explicitly rejected with `UNSUPPORTED_TRANSPORT`).
+  - `src/server/toolEngine.ts` remains Brahmāstra's sole tool execution engine; no parallel tool registry or UI/API routes were added in Milestone 3.4.1.
+- **Security Hardening (`endpointSecurity.ts`, `clientFactory.ts`, `connectionManager.ts`):**
+  - **HTTPS-only & SSRF Protection:** `validateRemoteEndpointUrl` and `isBlockedIpAddress` enforce `https:`, reject embedded URL credentials/fragments/control characters, and block localhost, `.local`/`.internal` suffixes, cloud metadata endpoints (`169.254.169.254`, `metadata.google.internal`), loopback, RFC 1918 private ranges, CGNAT, link-local, multicast, ULA, NAT64/6to4/Teredo, and IPv4-mapped IPv6 addresses.
+  - **DNS Rebinding & Redirect Defenses:** `resolveAndValidateRemoteEndpoint` resolves DNS with timeout protection and fails closed if any returned address is restricted. `createSafeMcpFetch` and `defaultPinnedHttpsRequester` pin the verified public IP directly at `node:https` socket `lookup` (with TLS SNI `servername`), intercept 3xx redirects without automatic following, block unsafe/credential-leaking cross-origin redirects, and strip sensitive headers if redirected cross-origin.
+  - **Secret Hygiene & User Isolation:** `validateCustomConfigHeaders` and `validateMcpConnectionConfig` forbid credential headers inside persistable configs (`McpRuntimeAuthCredentials` supplies ephemeral runtime tokens only at connect time), `redactSensitiveText` / `sanitizeHeadersForLog` scrub tokens from logs/errors, and `McpConnectionManager` (`InMemoryMcpConnectionStore`) enforces strict `userId`-scoped isolation, per-user connection limits (`DEFAULT_MAX_CONNECTIONS_PER_USER`), timeout bounds, and guaranteed cleanup on handshake errors or disconnects.
 
 ---
 
@@ -737,5 +756,30 @@ Verified directly in `/app/applet`:
   4. **How to Add Future Tools Safely:**
      - Define a `UniversalToolDefinition<TInput, TOutput>` (with strict `inputSchema`, `validateInput`, `permissionLevel`, `timeoutMs`, and `execute`) and register it via `registry.register(toolDef)`. No orchestration or Show Work UI changes are required.
 - **Verification:** Added `Milestone 3.2 — Universal Tool Engine, Sandbox & Unified Orchestration` tests to `tests/smoke.test.ts`; verified `npm run lint`, `npm test` (81/81 passed across 19 suites), and `npm run build`.
+
+### 2026-12-16 — Milestone 3.4.1: MCP Foundation & Client Architecture (`src/server/mcp/*`, `tests/mcp.test.ts`)
+- **Summary of Changes:**
+  1. **Added Official MCP v2 Client SDK (`package.json`):**
+     - Installed `@modelcontextprotocol/client@^2.5.0` (`2.5.0`) and audited production dependencies cleanly (`npm audit --omit=dev` reported zero advisories for the new package).
+     - Verified SDK v2 `StreamableHTTPClientTransport` supports `fetch` (`FetchLike`), `redirectPolicy: 'same-origin'`, `authProvider`, `onInsufficientScope`, `sessionId`, `close()`, and `terminateSession()` before implementing security wrappers.
+  2. **Created Isolated Backend MCP Module (`src/server/mcp/*`):**
+     - `types.ts`: Defined `McpTransportType` (`'streamable_http' | 'stdio'`), `McpAuthMethod` (`'none' | 'oauth' | 'bearer'`), secret-free `McpConnectionConfig` & `McpConnectionMetadata`, transient `McpRuntimeAuthCredentials`, `McpConnectionStore`, `McpServerInfo`, `McpServerCapabilities`, future `McpToolMetadata`, and DI client/transport interfaces.
+     - `endpointSecurity.ts`: Implemented `validateRemoteEndpointUrl`, `isBlockedIpAddress`, `resolveAndValidateRemoteEndpoint`, `validateCustomConfigHeaders`, `createSafeMcpFetch`, `defaultPinnedHttpsRequester` (IP-pinned `node:https` requests with TLS SNI, manual 3xx interception/re-validation, bounded per-request timeouts), `McpSecurityError`, `redactSensitiveText`, and `sanitizeHeadersForLog`.
+     - `clientFactory.ts`: Implemented `DefaultMcpClientFactory` and `DEFAULT_MCP_CLIENT_INFO` creating `StreamableHTTPClientTransport` + `Client` instances with fail-closed `safeFetch`, `redirectPolicy: 'same-origin'`, `stdio` rejection, and transient `McpRuntimeAuthCredentials` handling.
+     - `connectionManager.ts`: Implemented `validateMcpConnectionConfig`, `InMemoryMcpConnectionStore`, `McpConnectionError`, and `McpConnectionManager` managing strict `userId`-scoped registration, per-user connection quotas (`DEFAULT_MAX_CONNECTIONS_PER_USER`), `client.connect()` handshake with explicit timeout race protection, `serverInfo` / `capabilities` / `protocolVersion` / `sessionId` capture, graceful `disconnect()`, `cleanupDisconnected()`, automatic cleanup on failure/timeout, and external `onclose`/`onerror` tracking.
+     - `index.ts`: Barrel export for `src/server/mcp/`. Existing `src/server/toolEngine.ts`, `src/server/tools.ts`, chat SSE flows, and frontend UI were intentionally left untouched.
+- **Verification:** Added mocked unit test suite `tests/mcp.test.ts` (wired into `npm test`) covering HTTPS/SSRF rules, DNS rebinding, redirect SSRF & auth stripping, token redaction, SDK custom-fetch routing, handshake & disconnect lifecycle, user-scoped isolation, OAuth fail-closed behavior, Universal Tool Engine invariance, and failure/timeout cleanup. Verified `npm run lint` (`tsc --noEmit`, exit 0), `npm test` (101/101 passed across 23 suites: 90 smoke + 11 MCP), and `npm run build` (`vite build`). Remaining for **Milestone 3.4.2**: tool discovery/caching, MCP OAuth/token vaulting, persistence schema/rules, Universal Tool Engine integration, and UI setup/store surfaces.
+
+### 2026-12-16 — Reasoning vs. User Message Separation (`src/skills/index.ts`, `src/lib/streamConfig.ts`, `src/assistant/context.ts`, `src/server/toolEngine.ts`, `src/server/nvidiaWebLoop.ts`, `src/server/taskExecutor.ts`, `src/components/MessageItem.tsx`)
+- **Summary of Changes:**
+  1. **System & Tool Prompts (`src/skills/index.ts`, `src/server/toolEngine.ts`, `src/server/nvidiaWebLoop.ts`, `src/server/taskExecutor.ts`):**
+     - Added the explicit `REASONING VS. SENDING A MESSAGE TO THE USER` contract inside `compileSkillsSystemPrompt()` across all effort levels, teaching models that internal reasoning (`reasoning_content` / `<think>...</think>`) is private thinking and never a user-delivered reply, while external `content` is strictly user-facing without leaked scratchpad self-talk or pre-tool narration.
+     - Reinforced silent tool invocation and post-reasoning message delivery in `describeCustomJsonTools()`, `buildToolInstructions()`, `[TOOL_RESULTS]` continuations, and `synthesizeFinalAnswer()`.
+  2. **History Sanitization & Runtime Guards (`src/lib/streamConfig.ts`, `src/assistant/context.ts`, `src/server/nvidiaWebLoop.ts`, `src/components/MessageItem.tsx`):**
+     - Added `stripReasoningBlocks()` in `src/lib/streamConfig.ts` and updated `buildConversationContext()` to strip historical `<think>` / `<thought>` blocks from prior `assistant` messages and conversation digests so past internal reasoning is never re-injected as user-facing speech.
+     - Updated `readNvidiaRoundStream()` to suppress late `delta.content` once native `tool_calls` start in a round, added one-shot bounded recovery in `runNvidiaChatWithWebTool()` when a model emits internal reasoning without any user-facing message, and updated `MessageItem.tsx` Copy/Share actions to copy `displayContent` instead of raw `<think>` blocks.
+- **Verification:** Added `Reasoning vs. Sending a Message Separation Suite` to `tests/smoke.test.ts` and ran `npm test`, `npm run lint`, and `npm run build`.
+
+
 
 

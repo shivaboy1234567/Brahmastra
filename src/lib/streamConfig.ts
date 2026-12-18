@@ -79,3 +79,15 @@ export function finalizeReasoningStream(state: ReasoningStreamState): string[] {
   }
   return [];
 }
+
+/**
+ * Strips closed and trailing unclosed <think>...</think> or <thought>...</thought>
+ * reasoning blocks, returning only user-facing message text.
+ */
+export function stripReasoningBlocks(rawText: string): string {
+  if (typeof rawText !== 'string' || !rawText) return '';
+  return rawText
+    .replace(/<(think|thought)>[\s\S]*?<\/\1>/gi, '\n')
+    .replace(/<(think|thought)>[\s\S]*$/gi, '')
+    .trim();
+}

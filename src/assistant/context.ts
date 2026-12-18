@@ -1,5 +1,6 @@
 import { AttachedFilePayload } from '../types/chat.ts';
 import { formatAttachmentsForPrompt, summarizeFileStructure } from '../lib/fileUpload.ts';
+import { stripReasoningBlocks } from '../lib/streamConfig.ts';
 
 export interface ContextMessageInput {
   role: 'user' | 'assistant';
@@ -79,7 +80,11 @@ export function buildConversationContext(
 
   const renderMessageContent = (msg: ContextMessageInput, index: number): string => {
     const isLastMessage = index === history.length - 1;
-    const text = msg.content.trim();
+    const rawText = msg.content.trim();
+    const text =
+      msg.role === 'assistant'
+        ? stripReasoningBlocks(rawText) || '[Completed internal reasoning]'
+        : rawText;
 
     if (isLastMessage && currentAttachments.length > 0) {
       // Combine current attachments with earlier files if comparing across turns
@@ -129,13 +134,17 @@ export function buildConversationContext(
 
   if (skippedMessages.length > 0) {
     const anchor = skippedMessages[0];
-    const anchorSnippet = anchor.content.replace(/\s+/g, ' ').trim().slice(0, 220);
+    const anchorVisible =
+      anchor.role === 'assistant' ? stripReasoningBlocks(anchor.content) : anchor.content;
+    const anchorSnippet = anchorVisible.replace(/\s+/g, ' ').trim().slice(0, 220);
     const middleSnippets = skippedMessages
       .slice(1, 7)
       .map((m, idx) => {
         const prefix = m.role === 'user' ? 'User' : 'Assistant';
-        const snippet = m.content.replace(/\s+/g, ' ').trim().slice(0, 140);
-        return `${idx + 2}. ${prefix}: ${snippet}${m.content.length > 140 ? '...' : ''}`;
+        const visible = m.role === 'assistant' ? stripReasoningBlocks(m.content) : m.content;
+        const normalized = visible.replace(/\s+/g, ' ').trim();
+        const snippet = normalized.slice(0, 140);
+        return `${idx + 2}. ${prefix}: ${snippet}${normalized.length > 140 ? '...' : ''}`;
       })
       .join('\n');
 

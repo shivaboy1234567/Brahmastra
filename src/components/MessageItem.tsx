@@ -154,23 +154,25 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   const [feedback, setFeedback] = useState<'up' | 'down' | null>(null);
   const [sharedToast, setSharedToast] = useState(false);
 
-  const handleCopyMessage = () => {
-    navigator.clipboard.writeText(message.content);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const handleShareMessage = () => {
-    navigator.clipboard.writeText(message.content);
-    setSharedToast(true);
-    setTimeout(() => setSharedToast(false), 2000);
-  };
-
   // Parse all thinking blocks (supports multi-round <think>...</think> and <thought>...</thought>, including streaming state)
   const { thinkingContent, displayContent, isThinkingActive } = extractThinkingAndDisplay(
     message.content,
     Boolean(isStreaming)
   );
+
+  const copyableText = isUser ? message.content : (displayContent || message.content);
+
+  const handleCopyMessage = () => {
+    navigator.clipboard.writeText(copyableText);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleShareMessage = () => {
+    navigator.clipboard.writeText(copyableText);
+    setSharedToast(true);
+    setTimeout(() => setSharedToast(false), 2000);
+  };
 
   const searchActivities = (message.activities || []).filter(a => a.type === 'search');
   const activeSearchActivity = searchActivities.find(a => a.status === 'running');

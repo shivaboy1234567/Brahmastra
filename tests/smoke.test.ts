@@ -4321,6 +4321,160 @@ describe('Milestone 3.3 — Task Planner & Autonomous Execution Engine', () => {
   });
 });
 
+describe('Reasoning vs. Sending a Message Separation Suite', () => {
+  it('teaches AI the strict boundary between private reasoning and user-facing messages across prompts', async () => {
+    const { compileSkillsSystemPrompt } = await import('../src/skills/index.ts');
+    const { UNIVERSAL_TOOL_REGISTRY } = await import('../src/server/tools.ts');
+
+    for (const effort of ['low', 'mid', 'high', 'max'] as const) {
+      const prompt = compileSkillsSystemPrompt(effort);
+      assert.ok(prompt.includes('REASONING VS. SENDING A MESSAGE TO THE USER'));
+      assert.ok(prompt.includes('Reasoning is private internal thinking — NOT a user message'));
+      assert.ok(prompt.includes('Sending a message is your deliberate deliverable to the user'));
+      assert.ok(prompt.includes('Never stop after internal reasoning alone'));
+    }
+
+    const customDocs = UNIVERSAL_TOOL_REGISTRY.describeCustomJsonTools(['web', 'file', 'code_executor']);
+    assert.ok(customDocs.includes('without conversational filler or pre-tool narration'));
+    assert.ok(customDocs.includes('Keep planning and tool selection inside internal reasoning'));
+  });
+
+  it('strips historical <think> and <thought> blocks from assistant turns and digests in buildConversationContext', async () => {
+    const { stripReasoningBlocks } = await import('../src/lib/streamConfig.ts');
+    const { buildConversationContext } = await import('../src/assistant/context.ts');
+
+    assert.strictEqual(
+      stripReasoningBlocks('<think>Private check</think>\n\nVisible answer.\n<thought>More private notes'),
+      'Visible answer.'
+    );
+
+    const history = [
+      { role: 'user' as const, content: 'First user question' },
+      { role: 'assistant' as const, content: '<think>Secret scratchpad turn 1</think>\n\nFirst user-facing answer.' },
+      { role: 'user' as const, content: 'Second question' },
+      { role: 'assistant' as const, content: '<thought>Secret scratchpad turn 2</thought>\n\nSecond answer.' },
+      { role: 'user' as const, content: 'Latest follow-up question' },
+    ];
+
+    const ctx = buildConversationContext(history, [], { maxRecentMessages: 2 });
+    assert.strictEqual(ctx.messages[0].role, 'system');
+    assert.strictEqual(ctx.messages[0].content.includes('Secret scratchpad'), false);
+    assert.strictEqual(
+      ctx.messages.some(m => m.role === 'assistant' && m.content.includes('Secret scratchpad')),
+      false
+    );
+    assert.ok(ctx.messages.some(m => m.role === 'assistant' && m.content === 'Second answer.'));
+  });
+
+  it('recovers once when model emits only reasoning without a user message and suppresses late content after native tool_calls begin', async () => {
+    const { runNvidiaChatWithWebTool } = await import('../src/server/nvidiaWebLoop.ts');
+    const { extractThinkingAndDisplay } = await import('../src/components/MessageItem.tsx');
+
+    const originalFetch = globalThis.fetch;
+    let callIndex = 0;
+    const seenBodies: any[] = [];
+
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      callIndex++;
+      seenBodies.push(JSON.parse(String(init?.body || '{}')));
+
+      if (callIndex === 1) {
+        // Round 0: model emits reasoning only and forgets to send a user-facing message
+        return new Response(
+          'data: {"choices":[{"delta":{"reasoning_content":"Checking assumptions internally."}}]}\n\ndata: [DONE]\n\n',
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+        );
+      }
+
+      if (callIndex === 2) {
+        // Round 1 (recovery): model now delivers the user-facing message cleanly
+        return new Response(
+          'data: {"choices":[{"delta":{"content":"Here is the verified user-facing answer."}}]}\n\ndata: [DONE]\n\n',
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+        );
+      }
+
+      // Second scenario: native tool_call arrives before trailing filler content
+      if (callIndex === 3) {
+        return new Response(
+          [
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c_exec","type":"function","function":{"name":"code_executor","arguments":"{\\"language\\":\\"javascript\\",\\"code\\":\\"console.log(2+2)\\"}"}}]}}]}\n\n',
+            'data: {"choices":[{"delta":{"content":"Leaked filler after tool call started."}}]}\n\n',
+            'data: [DONE]\n\n',
+          ].join(''),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+        );
+      }
+
+      return new Response(
+        'data: {"choices":[{"delta":{"content":"The result is 4."}}]}\n\ndata: [DONE]\n\n',
+        { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+      );
+    }) as any;
+
+    try {
+      const recoveryChunks: string[] = [];
+      const resRecovery = await runNvidiaChatWithWebTool({
+        apiKey: 'nvapi-test',
+        baseUrl: 'https://integrate.api.nvidia.com/v1',
+        model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+        modelName: 'Nemotron 3.5 Lightning',
+        supportsToolCalling: true,
+        webSearchEnabled: false,
+        lastUserMessage: 'Answer cleanly',
+        systemPrompt: 'Base prompt',
+        historyMessages: [{ role: 'user', content: 'Answer cleanly' }],
+        temperature: 0.3,
+        maxTokens: 1024,
+        abortSignal: new AbortController().signal,
+        callbacks: {
+          onActivity: () => {},
+          onSearchStatus: () => {},
+          onSearchResults: () => {},
+          onChunk: c => recoveryChunks.push(c),
+        },
+      });
+
+      assert.strictEqual(resRecovery.ok, true);
+      assert.strictEqual(callIndex, 2);
+      assert.strictEqual(seenBodies[1].tool_choice, undefined);
+      const parsedRecovery = extractThinkingAndDisplay(recoveryChunks.join(''), false);
+      assert.strictEqual(parsedRecovery.thinkingContent, 'Checking assumptions internally.');
+      assert.strictEqual(parsedRecovery.displayContent, 'Here is the verified user-facing answer.');
+
+      const toolChunks: string[] = [];
+      const resTool = await runNvidiaChatWithWebTool({
+        apiKey: 'nvapi-test',
+        baseUrl: 'https://integrate.api.nvidia.com/v1',
+        model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+        modelName: 'Nemotron 3.5 Lightning',
+        supportsToolCalling: true,
+        webSearchEnabled: false,
+        enabledTools: ['code_executor'],
+        lastUserMessage: 'Compute 2+2 in JavaScript',
+        systemPrompt: 'Base prompt',
+        historyMessages: [{ role: 'user', content: 'Compute 2+2 in JavaScript' }],
+        temperature: 0.2,
+        maxTokens: 1024,
+        abortSignal: new AbortController().signal,
+        callbacks: {
+          onActivity: () => {},
+          onSearchStatus: () => {},
+          onSearchResults: () => {},
+          onChunk: c => toolChunks.push(c),
+        },
+      });
+
+      assert.strictEqual(resTool.ok, true);
+      assert.strictEqual(toolChunks.join('').includes('Leaked filler'), false);
+      assert.strictEqual(toolChunks.join(''), 'The result is 4.');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+
 
 
 

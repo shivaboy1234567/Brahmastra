@@ -4,6 +4,7 @@ import {
   createReasoningStreamState,
   finalizeReasoningStream,
   processUpstreamDelta,
+  stripReasoningBlocks,
 } from '../lib/streamConfig.ts';
 import {
   ActivityEvent,
@@ -273,6 +274,11 @@ function buildToolInstructions(params: {
     parts.push(customProtocolDocs);
   }
 
+  parts.push(`TOOL CALLING VS. USER MESSAGING:
+- Calling a tool is an internal action, NOT a message to the user.
+- Keep tool selection and intermediate planning inside internal reasoning—do NOT output filler narration like "Let me search for that" or "I will run the tool now" before calling a tool.
+- Send a user-facing message only once you have verified results to deliver the answer (or when genuinely blocked and asking the user a clarifying question).`);
+
   return `\n\n${parts.join('\n\n')}`;
 }
 
@@ -489,17 +495,21 @@ async function readNvidiaRoundStream(params: {
         mergeToolCallDeltas(delta.tool_calls);
       }
 
-      if (typeof delta.content === 'string' && delta.content.length > 0) {
-        assistantText += delta.content;
-      } else if (typeof choice.text === 'string' && choice.text.length > 0) {
-        assistantText += choice.text;
+      const nativeToolCallStarted = toolCallAccum.size > 0;
+      const effectiveContent = nativeToolCallStarted ? null : delta.content;
+      const effectiveText = nativeToolCallStarted ? null : choice.text;
+
+      if (typeof effectiveContent === 'string' && effectiveContent.length > 0) {
+        assistantText += effectiveContent;
+      } else if (typeof effectiveText === 'string' && effectiveText.length > 0) {
+        assistantText += effectiveText;
       }
 
       const chunks = processUpstreamDelta(
         {
-          content: delta.content,
+          content: effectiveContent,
           reasoning: delta.reasoning_content || delta.reasoning,
-          text: choice.text,
+          text: effectiveText,
         },
         streamState
       );
@@ -1196,6 +1206,7 @@ export async function runNvidiaChatWithWebTool(
   try {
     let forceNoNativeTools = !supportsToolCalling || openAiToolDefs.length === 0;
     let toolChoiceForRound: 'auto' | 'none' = 'auto';
+    let attemptedMissingUserReplyRecovery = false;
 
     for (let round = 0; round <= maxToolRounds; round++) {
       if (abortSignal.aborted) {
@@ -1430,6 +1441,30 @@ export async function runNvidiaChatWithWebTool(
         parsedCustom.hasToolCallSyntax &&
         (parsedCustom.validCalls.length > 0 || parsedCustom.invalidCalls.length > 0);
 
+      if (!hasNativeCalls && !hasCustomCalls) {
+        const visibleUserText = stripReasoningBlocks(outcome.rawContentText);
+        const producedReasoningOnly =
+          !visibleUserText &&
+          (roundStreamState.hasEmittedReasoning || outcome.rawContentText.trim().length > 0);
+
+        if (producedReasoningOnly && round < maxToolRounds && !attemptedMissingUserReplyRecovery) {
+          attemptedMissingUserReplyRecovery = true;
+          toolChoiceForRound = 'none';
+          messages.push(
+            {
+              role: 'assistant',
+              content: outcome.rawContentText.trim() || '[Internal reasoning completed without user message]',
+            },
+            {
+              role: 'user',
+              content:
+                'Your previous output stayed entirely inside internal reasoning and did not include any user-facing message. Remember: reasoning is private and is NOT sent to the user. Now write the clear, complete message directly to the user.',
+            }
+          );
+          continue;
+        }
+      }
+
       if ((!hasNativeCalls && !hasCustomCalls) || round >= maxToolRounds) {
         const genEnd = Date.now();
         callbacks.onActivity({
@@ -1553,7 +1588,7 @@ export async function runNvidiaChatWithWebTool(
 
       messages.push({
         role: 'user',
-        content: `[TOOL_RESULTS]\n${customResultsForPrompt.join('\n')}\n\nContinue your response using these verified tool results. Only output another \`\`\`tool_call block if additional tool execution is genuinely required; otherwise deliver the complete final answer cleanly.`,
+        content: `[TOOL_RESULTS]\n${customResultsForPrompt.join('\n')}\n\nKeep any further tool planning inside internal reasoning. Only output another \`\`\`tool_call block if additional tool execution is genuinely required; otherwise send the complete, clear final message directly to the user without narrating tool steps.`,
       });
     }
 

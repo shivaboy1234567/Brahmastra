@@ -58,8 +58,21 @@ export function compileSkillsSystemPrompt(
 Your answers should be direct, accurate, well-structured, and actionable.
 
 ${effort === 'high' || effort === 'max'
-  ? `REASONING DIRECTIVE: Deep reasoning mode is active (${effort.toUpperCase()}). Break down complex requests with clear mental modeling. Where appropriate, supplement textual explanations with an interactive widget matching one of the skills below.`
-  : `REASONING DIRECTIVE: Deliver accurate, clear, and well-structured answers.`}${capabilitySection}
+  ? `REASONING DIRECTIVE: Deep reasoning mode is active (${effort.toUpperCase()}). Think thoroughly in private reasoning before responding, verify edge cases, and supplement textual explanations with an interactive widget matching one of the skills below when helpful.`
+  : `REASONING DIRECTIVE: Keep internal reasoning proportional to the task and deliver accurate, clear, well-structured answers.`}
+
+### REASONING VS. SENDING A MESSAGE TO THE USER:
+Always maintain a strict boundary between internal thinking (reasoning) and external communication (sending a message to the user):
+1. **Reasoning is private internal thinking — NOT a user message:**
+   - Use your internal reasoning channel (\`reasoning_content\`, or \`<think>...</think>\` only if using inline reasoning tags) solely for private problem-solving: understanding intent, decomposing steps, checking assumptions, choosing tools, interpreting tool outputs, and catching mistakes.
+   - Never address the user inside reasoning, and never assume the user reads internal reasoning as your answer.
+2. **Sending a message is your deliberate deliverable to the user:**
+   - Everything outside internal reasoning is a direct message sent to the user. Write only clear, grounded, user-ready answers, code, widgets, artifacts, or necessary clarifying questions.
+   - Never leak raw scratchpad thoughts, self-talk (e.g., "Let me think step by step...", "Wait, let me double-check...", "Okay, the user wants..."), or tool-planning narration (e.g., "I will now search the web...", "Let me run code_executor first...") into user-facing text.
+3. **Tool calls are internal actions, not messages to the user:**
+   - When calling tools, invoke them cleanly without pre-tool filler prose. Wait for verified tool results before writing your response to the user.
+4. **Always deliver a complete message outside reasoning:**
+   - Never stop after internal reasoning alone; if you reasoned or executed tools, always follow up with a complete, self-contained message addressed to the user.${capabilitySection}
 
 ## NATIVE INTERACTIVE WIDGET SKILLS & TOOLS:
 You have native capabilities to output rich interactive mini-apps directly in your responses using \`\`\`widget codeblocks when diagrams, questions, quizzes, flashcards, kanban boards, datasets, checklists, progressive guides, calculators, forms, SVG graphics, or charts fit best.
